@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="openstreetmap-cgimap 2.1.0 (1310 spike-08.openstreetmap.org)" copyright="OpenStreetMap and contributors" attribution="http://www.openstreetmap.org/copyright" license="http://opendatacommons.org/licenses/odbl/1-0/">
+ <bounds minlat="-2.9158440" minlon="-79.0187220" maxlat="-2.9152060" maxlon="-79.0180840"/>
+ <node id="347404234" visible="true" version="10" changeset="26393628" timestamp="2014-10-28T18:07:34Z" user="Pablopsn" uid="1940480" lat="-2.9153767" lon="-79.0165837">
+  <tag k="highway" v="traffic_signals"/>
+ </node>
+ <node id="766908458" visible="true" version="5" changeset="94565514" timestamp="2020-11-22T00:00:42Z" user="Pablopsn" uid="1940480" lat="-2.9193275" lon="-79.0201030"/>
+ <node id="766908473" visible="true" version="6" changeset="26393628" timestamp="2014-10-28T18:07:35Z" user="Pablopsn" uid="1940480" lat="-2.9155930" lon="-79.0191874"/>
+ <node id="766908476" visible="true" version="2" changeset="6325189" timestamp="2010-11-09T02:49:22Z" user="Angel Espinoza Veintimilla" uid="219206" lat="-2.9151690" lon="-79.0182414"/>
+ <node id="766908502" visible="true" version="2" changeset="18351370" timestamp="2013-10-14T14:35:01Z" user="temporalista" uid="182643" lat="-2.9131874" lon="-79.0169915"/>
+ <node id="766908510" visible="true" version="1" changeset="4932747" timestamp="2010-06-07T21:23:24Z" user="temporalista" uid="182643" lat="-2.9147809" lon="-79.0180601"/>
+ <node id="766908514" visible="true" version="4" changeset="18351370" timestamp="2013-10-14T14:35:02Z" user="temporalista" uid="182643" lat="-2.9166157" lon="-79.0190526"/>
+ <node id="766908518" visible="true" version="3" changeset="18351370" timestamp="2013-10-14T14:35:02Z" user="temporalista" uid="182643" lat="-2.9133884" lon="-79.0171206"/>
+ <node id="766908551" visible="true" version="10" changeset="65958735" timestamp="2019-01-02T13:36:23Z" user="temporalista" uid="182643" lat="-2.9155340" lon="-79.0184042">
+  <tag k="highway" v="traffic_signals"/>
+  <tag k="traffic_signals" v="signal"/>
+ </node>
+ <node id="766908553" visible="true" version="3" changeset="18269255" timestamp="2013-10-09T18:04:28Z" user="temporalista" uid="182643" lat="-2.9183538" lon="-79.0197052"/>
+ <node id="766908555" visible="true" version="1" changeset="4932747" timestamp="2010-06-07T21:23:26Z" user="temporalista" uid="182643" lat="-2.9126663" lon="-79.0166307"/>
+ <node id="766908571" visible="true" version="3" changeset="21797962" timestamp="2014-04-19T14:02:16Z" user="agranizo" uid="1799232" lat="-2.9143767" lon="-79.0178101"/>
+ <node id="766908575" visible="true" version="6" changeset="54419992" timestamp="2017-12-07T03:44:23Z" user="Pablopsn" uid="1940480" lat="-2.9157995" lon="-79.0185034"/>
+ <node id="766908582" visible="true" version="1" changeset="4932747" timestamp="2010-06-07T21:23:27Z" user="temporalista" uid="182643" lat="-2.9138390" lon="-79.0174741"/>
+ <node id="983030330" visible="true" version="2" changeset="18351370" timestamp="2013-10-14T14:35:09Z" user="temporalista" uid="182643" lat="-2.9172263" lon="-79.0193428"/>
+ <node id="1005176266" visible="true" version="3" changeset="54419992" timestamp="2017-12-07T03:44:23Z" user="Pablopsn" uid="1940480" lat="-2.9160642" lon="-79.0186431"/>
+ <node id="1005176432" visible="true" version="3" changeset="106986839" timestamp="2021-06-25T23:14:42Z" user="temporalista" uid="182643" lat="-2.9176764" lon="-79.0194799"/>
+ <node id="1005176456" visible="true" version="2" changeset="18351370" timestamp="2013-10-14T14:34:47Z" user="temporalista" uid="182643" lat="-2.9167584" lon="-79.0191235"/>
+ <node id="1005176510" visible="true" version="6" changeset="106986839" timestamp="2021-06-25T23:14:42Z" user="temporalista" uid="182643" lat="-2.9192044" lon="-79.0200558"/>
+ <node id="1005176569" visible="true" version="1" changeset="6460342" timestamp="2010-11-26T09:15:38Z" user="temporalista" uid="182643" lat="-2.9141489" lon="-79.0176555"/>
+ <node id="1005176640" visible="true" version="8" changeset="65855850" timestamp="2018-12-29T00:10:02Z" user="Amonite1025" uid="8792833" lat="-2.9154740" lon="-79.0175444"/>
+ <node id="1005176697" visible="true" version="5" changeset="137004612" timestamp="2023-06-06T08:55:27Z" user="VoltaRiver" uid="19246146" lat="-2.9121073" lon="-79.0162315">
+  <tag k="highway" v="stop"/>
+ </node>
+ <node id="1005176773" visible="true" version="2" changeset="18351370" timestamp="2013-10-14T14:34:47Z" user="temporalista" uid="182643" lat="-2.9128387" lon="-79.0167589"/>
+ <node id="6378486446" visible="true" version="1" changeset="68793356" timestamp="2019-04-02T13:12:52Z" user="temporalista" uid="182643" lat="-2.9153798" lon="-79.0182635">
+  <tag k="shop" v="bakery"/>
+ </node>
+ <node id="6378486447" visible="true" version="2" changeset="178840435" timestamp="2026-02-21T01:02:49Z" user="g_normand" uid="7387802" lat="-2.9153775" lon="-79.0181735">
+  <tag k="amenity" v="pharmacy"/>
+  <tag k="dispensing" v="yes"/>
+  <tag k="healthcare" v="pharmacy"/>
+  <tag k="name" v="Cruz Azul"/>
+ </node>
+ <node id="10960912272" visible="true" version="1" changeset="137037894" timestamp="2023-06-07T03:56:34Z" user="VoltaRiver" uid="19246146" lat="-2.9129305" lon="-79.0168201"/>
+ <node id="10962627939" visible="true" version="2" changeset="139046136" timestamp="2023-07-26T16:27:44Z" user="ratrun" uid="474183" lat="-2.9159773" lon="-79.0185808"/>
+ <node id="10962627941" visible="true" version="1" changeset="137076118" timestamp="2023-06-08T01:37:07Z" user="VoltaRiver" uid="19246146" lat="-2.9155827" lon="-79.0190509"/>
+ <node id="11066241876" visible="true" version="1" changeset="138969965" timestamp="2023-07-25T06:14:12Z" user="JerrawangalaValley" uid="15058584" lat="-2.9120428" lon="-79.0161864"/>
+ <way id="86134858" visible="true" version="16" changeset="179404301" timestamp="2026-03-05T16:16:39Z" user="BigKev97" uid="3782655">
+  <nd ref="766908458"/>
+  <nd ref="1005176510"/>
+  <nd ref="766908553"/>
+  <nd ref="1005176432"/>
+  <nd ref="983030330"/>
+  <nd ref="1005176456"/>
+  <nd ref="766908514"/>
+  <nd ref="1005176266"/>
+  <nd ref="10962627939"/>
+  <nd ref="766908575"/>
+  <nd ref="766908551"/>
+  <nd ref="766908476"/>
+  <nd ref="766908510"/>
+  <nd ref="766908571"/>
+  <nd ref="1005176569"/>
+  <nd ref="766908582"/>
+  <nd ref="766908518"/>
+  <nd ref="766908502"/>
+  <nd ref="10960912272"/>
+  <nd ref="1005176773"/>
+  <nd ref="766908555"/>
+  <nd ref="1005176697"/>
+  <nd ref="11066241876"/>
+  <tag k="highway" v="residential"/>
+  <tag k="lanes" v="2"/>
+  <tag k="maxspeed" v="30"/>
+  <tag k="name" v="Fernando de Aragón"/>
+  <tag k="oneway" v="no"/>
+  <tag k="sidewalk" v="both"/>
+  <tag k="surface" v="asphalt"/>
+ </way>
+ <way id="552272187" visible="true" version="2" changeset="137076118" timestamp="2023-06-08T01:37:07Z" user="VoltaRiver" uid="19246146">
+  <nd ref="347404234"/>
+  <nd ref="1005176640"/>
+  <nd ref="766908551"/>
+  <nd ref="10962627941"/>
+  <nd ref="766908473"/>
+  <tag k="highway" v="secondary"/>
+  <tag k="lanes" v="2"/>
+  <tag k="maxspeed" v="50"/>
+  <tag k="name" v="Avenida Don Bosco"/>
+  <tag k="oneway" v="no"/>
+  <tag k="sidewalk" v="both"/>
+  <tag k="surface" v="concrete"/>
+ </way>
+</osm>

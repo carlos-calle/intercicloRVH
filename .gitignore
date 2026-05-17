@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.log
+runtime/
+video_test.mp4

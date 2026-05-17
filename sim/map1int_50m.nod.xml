@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Nodos para la red de 50 m por brazo.
+    Intersección (766908551) fija en (189.64, 419.23).
+    Cada extremo está exactamente 50 m del centro, sobre el mismo vector
+    que en la versión 100 m (misma topología, mismos IDs).
+-->
+<nodes>
+    <node id="766908551"  x="189.64" y="419.23" type="traffic_light"/>
+    <!-- Vía E-O: dirección casi horizontal, pendiente +0.08 -->
+    <node id="766908473"  x="139.77" y="415.58" type="priority"/>  <!-- Oeste  -->
+    <node id="347404234"  x="239.46" y="423.43" type="priority"/>  <!-- Este   -->
+    <!-- Vía N-S: diagonal SW-NE, pendiente ~2.21 -->
+    <node id="766908458"  x="169.03" y="373.67" type="priority"/>  <!-- Sur    -->
+    <node id="11066241876" x="216.63" y="461.32" type="priority"/> <!-- Norte  -->
+</nodes>

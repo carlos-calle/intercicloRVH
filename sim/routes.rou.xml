@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<routes>
+    <!--
+        Tipos de vehículo calibrados para la intersección urbana real (Ecuador, 17-may-2026).
+        Observaciones del video (121 s, 1920x1080, 30 FPS):
+          - car/taxi : tipo dominante (80 %), autos particulares y taxis amarillos
+          - bus      : buses urbanos Lanzadetsa (~12 m), vía E-O principal
+          - truck    : pickups / camionetas doble cabina (~6 m), mixtos
+          - motorcycle: motos ligeras, aceleración alta, comportamiento variable
+          - bicycle  : no observado en el video; parámetros conservados por completitud
+        Vía E-O (prioridad 11): límite 50 km/h = 13.89 m/s
+        Vía N-S (prioridad  3): límite 30 km/h =  8.33 m/s
+        Colores según PDF Tabla 1: car=Verde, truck=Cian, bus=Azul,
+                                    motorcycle=Magenta, bicycle=Naranja
+    -->
+
+    <!-- Autos particulares y taxis — clase dominante (80 % de detecciones) -->
+    <vType id="car" vClass="passenger"
+           accel="2.6"  decel="4.5"  sigma="0.5"
+           length="4.8" minGap="2.0" maxSpeed="13.89"
+           speedFactor="1.0" speedDev="0.10"
+           color="0,255,0,255"/>
+
+    <!-- Buses urbanos Lanzadetsa — vía E-O, ~12 m, conductores profesionales -->
+    <vType id="bus" vClass="bus"
+           accel="1.0"  decel="4.0"  sigma="0.4"
+           length="12.0" minGap="3.0" maxSpeed="11.11"
+           speedFactor="0.95" speedDev="0.05"
+           color="0,0,255,255"/>
+
+    <!-- Pickups / camionetas doble cabina — ~6 m (no semis) -->
+    <vType id="truck" vClass="truck"
+           accel="1.4"  decel="4.0"  sigma="0.5"
+           length="6.0" minGap="2.5" maxSpeed="11.11"
+           speedFactor="0.95" speedDev="0.08"
+           color="0,255,255,255"/>
+
+    <!-- Motocicletas ligeras — aceleración alta, comportamiento variable -->
+    <vType id="motorcycle" vClass="motorcycle"
+           accel="3.5"  decel="5.0"  sigma="0.65"
+           length="2.2" minGap="1.0" maxSpeed="15.00"
+           speedFactor="1.10" speedDev="0.15"
+           color="255,0,255,255"/>
+
+    <!-- Bicicletas — no observadas en el video; parámetros conservadores -->
+    <vType id="bicycle" vClass="bicycle"
+           accel="1.0"  decel="3.0"  sigma="0.7"
+           length="1.8" minGap="1.0" maxSpeed="5.56"
+           speedFactor="1.0" speedDev="0.10"
+           color="255,165,0,255"/>
+
+    <!-- Vía Este-Oeste (prioridad 11, 50 km/h) —
+         Phase 0 verde: linkIndex 4 (E→W) y 10 (W→E) -->
+    <route id="west_east"   edges="-552272187#1 -552272187#0"/>
+    <route id="east_west"   edges="552272187#0 552272187#1"/>
+
+    <!-- Vía Norte-Sur (prioridad 3, 30 km/h) —
+         Phase 2 verde: linkIndex 7 (S→N) y 1 (N→S) -->
+    <route id="south_north" edges="86134858#0 86134858#1"/>
+    <route id="north_south" edges="-86134858#1 -86134858#0"/>
+</routes>

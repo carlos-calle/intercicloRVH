@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <input>
+        <net-file value="map1int_50m.net.xml"/>
+        <route-files value="routes.rou.xml"/>
+    </input>
+    <time>
+        <begin value="0"/>
+        <end value="7200"/>
+        <step-length value="0.2"/>
+    </time>
+    <processing>
+        <time-to-teleport value="-1"/>
+        <collision.action value="warn"/>
+        <ignore-route-errors value="false"/>
+    </processing>
+    <output>
+        <!-- Estadísticas por vehículo (se escribe al finalizar cada viaje) -->
+        <tripinfo-output value="../runtime/tripinfo.xml"/>
+        <!-- Resumen global por paso de simulación -->
+        <summary-output value="../runtime/summary.xml"/>
+    </output>
+    <gui_only>
+        <!-- false: la GUI espera a que TraCI conecte antes de iniciar -->
+        <start value="false"/>
+        <!-- delay en ms entre pasos para visualización cómoda -->
+        <delay value="100"/>
+    </gui_only>
+</configuration>

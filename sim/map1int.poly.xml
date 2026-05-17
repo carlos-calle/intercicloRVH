@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- generated on 2026-05-17 05:12:46 by Eclipse SUMO polyconvert Version 1.12.0
+<configuration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/polyconvertConfiguration.xsd">
+
+    <input>
+        <net-file value="map1int.net.xml"/>
+        <osm-files value="map1int.osm"/>
+    </input>
+
+    <output>
+        <output-file value="map1int.poly.xml"/>
+    </output>
+
+    <processing>
+        <poi-layer-offset value="5"/>
+    </processing>
+
+</configuration>
+-->
+
+<additional xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/additional_file.xsd">
+    <location netOffset="-720072.83,322869.92" convBoundary="-0.00,0.00,436.94,804.92" origBoundary="-79.020103,-2.919328,-79.016186,-2.912043" projParameter="+proj=utm +zone=17 +ellps=WGS84 +datum=WGS84 +units=m +no_defs"/>
+
+    <poi id="6378486446" type="shop" color="237,199,255" layer="4.00" x="205.32" y="436.25"/>
+    <poi id="6378486447" type="amenity" color="237,199,199" layer="4.00" x="215.33" y="436.49"/>
+</additional>

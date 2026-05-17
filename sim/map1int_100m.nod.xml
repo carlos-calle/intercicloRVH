@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nodes>
+    <node id="766908551" x="189.64" y="419.23" type="traffic_light"/>
+    <node id="766908473" x="89.91" y="411.92" type="priority"/>
+    <node id="347404234" x="289.29" y="427.62" type="priority"/>
+    <node id="766908458" x="148.43" y="328.12" type="priority"/>
+    <node id="11066241876" x="243.62" y="503.41" type="priority"/>
+</nodes>

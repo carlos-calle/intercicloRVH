@@ -1,0 +1,24 @@
+{
+  "frame_width": 1920,
+  "frame_height": 1080,
+  "pixels_per_meter": 40,
+  "detector_fps": 16,
+  "speed_unit": "px_per_second",
+  "origin_x": 0,
+  "origin_y": 0,
+  "min_confidence_by_type": {
+    "car": 0.25,
+    "bus": 0.55,
+    "truck": 0.50,
+    "motorcycle": 0.30,
+    "bicycle": 0.30
+  },
+  "route_mode": "motion",
+  "route_warmup_observations": 2,
+  "route_min_delta_px": 30,
+  "use_homography": true,
+  "route_min_delta_m": 0.75,
+  "tls_id": "766908551",
+  "green_phases": [0, 2],
+  "notes": "Calibracion validada con stream LIVE 17-may-2026. use_homography=true activa proyeccion via homography_matrix del payload; route_min_delta_m es el umbral de desplazamiento en unidades del mundo real. Si el payload no trae homography_matrix se cae automaticamente a la conversion px/m."
+}

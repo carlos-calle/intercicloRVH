@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Aristas para la red de 50 m por brazo.
+    IDs idénticos a la versión 100 m → routes.rou.xml no necesita cambios.
+    Los shapes reflejan las posiciones de nodo actualizadas.
+-->
+<edges>
+    <!-- Vía Este-Oeste — prioridad 11, 50 km/h = 13.89 m/s -->
+    <edge id="-552272187#1" from="766908473" to="766908551" priority="11" numLanes="1" speed="13.89"
+          shape="139.77,415.58 189.64,419.23"/>
+    <edge id="-552272187#0" from="766908551" to="347404234" priority="11" numLanes="1" speed="13.89"
+          shape="189.64,419.23 239.46,423.43"/>
+    <edge id="552272187#0"  from="347404234" to="766908551" priority="11" numLanes="1" speed="13.89"
+          shape="239.46,423.43 189.64,419.23"/>
+    <edge id="552272187#1"  from="766908551" to="766908473" priority="11" numLanes="1" speed="13.89"
+          shape="189.64,419.23 139.77,415.58"/>
+
+    <!-- Vía Norte-Sur — prioridad 3, 30 km/h = 8.33 m/s -->
+    <edge id="86134858#0"  from="766908458"  to="766908551"  priority="3" numLanes="1" speed="8.33"
+          shape="169.03,373.67 189.64,419.23"/>
+    <edge id="86134858#1"  from="766908551"  to="11066241876" priority="3" numLanes="1" speed="8.33"
+          shape="189.64,419.23 216.63,461.32"/>
+    <edge id="-86134858#1" from="11066241876" to="766908551"  priority="3" numLanes="1" speed="8.33"
+          shape="216.63,461.32 189.64,419.23"/>
+    <edge id="-86134858#0" from="766908551"  to="766908458"   priority="3" numLanes="1" speed="8.33"
+          shape="189.64,419.23 169.03,373.67"/>
+</edges>
