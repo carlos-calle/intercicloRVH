@@ -1,186 +1,184 @@
-# Interciclo RVH — Dev B: Middleware TraCI + SUMO
+# Interciclo RVH - PC 2: Gemelo Digital de Trafico con SUMO y TraCI
 
-> **Gemelo Digital de Tráfico — Fase 2 (Simulación + Dashboard)**
-> Versión calibrada para endpoint LIVE · 17 de mayo de 2026
-
-Este repositorio corresponde a la **PC de simulación** del proyecto Traffic Gemelo. La PC del compañero ejecuta la Fase 1 (YOLOv8 + OpenCV + Flask) y expone el contrato central:
-
-```text
-GET http://192.168.18.47:5000/detections
-```
-
-Esta PC consume ese JSON cada 200 ms y sincroniza una simulación SUMO mediante TraCI.
+> Modulo de simulacion del proyecto **Traffic Gemelo**.  
+> Esta PC no ejecuta vision artificial ni visualizacion local: consume el JSON producido por la PC 1, selecciona automaticamente el escenario SUMO correcto, genera rutas compatibles con el mapa activo, inyecta vehiculos mediante TraCI y adapta el semaforo segun congestion.
 
 ---
 
-## Arquitectura del Sistema
+## 1. Resumen Ejecutivo
 
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│  PC 1 — Percepción                                              │
-│  YOLOv8n (GPU CUDA 12.1) + ByteTrack + Flask 0.0.0.0:5000      │
-│  Resolución: 1920×1080 px · 16 FPS · stream Caltrans LIVE      │
-└───────────────────────┬─────────────────────────────────────────┘
-                        │  GET /detections  (JSON cada 200 ms)
-                        │  Campos: counts, total, density,
-                        │          congestion, vehicles[]
-                        │          → id, type, bbox, speed_px,
-                        │            confidence
-                        ▼
-┌─────────────────────────────────────────────────────────────────┐
-│  PC 2 — Simulación (este repositorio)                           │
-│                                                                 │
-│  src/traci_middleware.py                                        │
-│  ├─ Filtro de confianza por tipo (calibration.json)            │
-│  ├─ Conversión px → m  (pixels_per_meter = 40)                 │
-│  ├─ Conversión speed_px → m/s  (÷ pixels_per_meter)            │
-│  ├─ Inferencia de ruta (motion + bbox fallback)                 │
-│  ├─ Inyección TraCI  (traci.vehicle.add)                       │
-│  └─ Control semaforico adaptativo  (4 estrategias)             │
-│                                                                 │
-│  SUMO  sim/intersection.sumocfg                                 │
-│  └─ TraCI puerto 8813                                           │
-└───────────────────────┬─────────────────────────────────────────┘
-                        │  escribe cada poll
-                        ▼
-                runtime/sumo_metrics.json
-                src/dashboard.py  (dashboard web en puerto 5002)
-```
+Este repositorio implementa la **Fase 2 del gemelo digital**: la sincronizacion entre detecciones vehiculares provenientes de video y una red vial simulada en SUMO.
 
-**División de fases** (alineada con `contexto_companero.md`):
-
-| Fase | Responsable | Artefactos |
-|------|-------------|------------|
-| Fase 1 — Percepción | Compañero (inmutable) | `detector.py`, `server.py`, `buffer_manager.py`, `/detections` API |
-| Fase 2 — Simulación | Este repo | `traci_middleware.py`, `calibration.json`, `routes.rou.xml`, `sumo_metrics.json` |
-| Fase 3 — Dashboard | Este repo + PC 1 | `src/dashboard.py` lee `runtime/sumo_metrics.json`; dashboard de PC 1 muestra video anotado |
-
----
-
-## Verificar la API de PC 1
+La PC del compañero realiza la percepcion con YOLO/OpenCV/ByteTrack y publica un endpoint HTTP:
 
 ```bash
-curl -s http://192.168.18.47:5000/detections | jq .
+watch -n 0.5 'curl -s http://10.24.163.61:5000/detections | jq .'
 ```
 
-Contrato JSON (inmutable — no modificar Fase 1):
+Esta PC consulta ese endpoint, interpreta el JSON y ejecuta:
+
+1. Seleccion automatica del mapa SUMO con `current_map`.
+2. Generacion automatica de rutas desde el `.net.xml` activo.
+3. Conversion de detecciones a vehiculos SUMO.
+4. Inferencia de direccion usando movimiento/homografia.
+5. Control adaptativo del semaforo segun `congestion` y `total`.
+6. Escritura de metricas tecnicas en `runtime/sumo_metrics.json`.
+
+El resultado es un gemelo digital operativo: los vehiculos detectados en el video se representan como agentes dentro de SUMO y el semaforo cambia de estrategia segun la carga vehicular reportada por el sistema de vision.
+
+---
+
+## 2. Alcance de Esta PC
+
+### Lo que hace esta PC
+
+- Consume `GET /detections` desde la PC 1.
+- Ejecuta SUMO o SUMO-GUI.
+- Controla SUMO mediante TraCI.
+- Genera rutas compatibles con el mapa activo.
+- Inserta vehiculos detectados por el video.
+- Aplica filtros de confianza por tipo.
+- Convierte velocidad en pixeles a velocidad en m/s.
+- Usa homografia si el JSON la incluye.
+- Controla el semaforo de forma adaptativa.
+- Escribe metricas de depuracion en `runtime/sumo_metrics.json`.
+
+### Lo que no hace esta PC
+
+- No ejecuta YOLO.
+- No procesa video crudo.
+- No sirve visualizacion local.
+- No modifica el pipeline de percepcion de la PC 1.
+- No decide manualmente el mapa: lo toma de `current_map` cuando esta disponible.
+
+Esta separacion es importante para defender el diseño: el proyecto queda modularizado en percepcion, simulacion y visualizacion, con responsabilidades claras.
+
+---
+
+## 3. Arquitectura General
+
+```text
+PC 1 - Percepcion
+YOLO/OpenCV/ByteTrack + Flask
+http://10.24.163.61:5000/detections
+        |
+        | JSON cada ~0.5 s
+        v
+PC 2 - Simulacion
+src/traci_middleware.py
+        |
+        | TraCI
+        v
+SUMO / SUMO-GUI
+        |
+        v
+runtime/sumo_metrics.json
+```
+
+La comunicacion entre las PCs se realiza con HTTP. Esto reduce acoplamiento: PC 1 puede cambiar internamente su modelo de vision mientras respete el contrato JSON, y PC 2 puede cambiar de mapa o estrategia de simulacion sin tocar el detector.
+
+---
+
+## 4. Contrato JSON Recibido
+
+Ejemplo real del endpoint de PC 1:
 
 ```json
 {
   "congestion": "MEDIUM",
-  "counts": {"bicycle": 0, "bus": 0, "car": 4, "motorcycle": 0, "truck": 0},
-  "density": 0.20,
-  "status_stream": "LIVE",
-  "timestamp": 1747530000.0,
+  "counts": {
+    "bus": 1,
+    "car": 3,
+    "motorcycle": 0,
+    "truck": 0
+  },
+  "current_map": "m_tecnico",
+  "density": 0.2,
+  "homography_matrix": [
+    [-0.004853460434649555, -0.12412641910725314, 233.61332018829103],
+    [0.006164079696915259, 0.04220118055816069, 376.22264492073583],
+    [-0.00002780246958296157, -0.00014463696826643403, 1.0]
+  ],
+  "source": "respaldo1",
+  "status_stream": "fallback loop",
+  "timestamp": 1779132121.3070786,
   "total": 4,
   "vehicles": [
     {
-      "bbox": [350, 300, 450, 420],
-      "confidence": 0.87,
-      "id": 535,
-      "speed_px": 20.0,
-      "type": "car"
+      "bbox": [1015, 232, 1260, 364],
+      "confidence": 0.89,
+      "id": 2490,
+      "speed_px": 91.91,
+      "type": "bus"
     }
   ]
 }
 ```
 
-Campos clave para el middleware:
+### Campos utilizados por esta PC
 
-| Campo | Tipo | Uso en Fase 2 |
-|-------|------|---------------|
-| `vehicles[].id` | int | Clave de tracking (track_key) |
-| `vehicles[].bbox` | `[x1,y1,x2,y2]` px | Conversión a coordenadas SUMO |
-| `vehicles[].speed_px` | float px/s | Conversión a m/s vía `pixels_per_meter` |
-| `vehicles[].confidence` | float 0–1 | Filtrado antes de inyección |
-| `vehicles[].type` | string | Asignación de `vType` en SUMO |
-| `congestion` | string | Estrategia de control semaforico |
-| `total` | int | Umbral numérico de congestión |
-
----
-
-## Prerrequisitos (PC 2 — Simulación)
-
-```bash
-# SUMO 1.19+
-sumo --version
-
-# Python 3.10+
-python3 --version
-
-# Dependencias Python
-pip install -r requirements.txt
-# Paquetes clave: requests, sumolib, traci (incluido en SUMO)
-```
+| Campo | Uso en simulacion |
+|---|---|
+| `current_map` | Selecciona automaticamente el escenario SUMO. |
+| `homography_matrix` | Proyecta centroides del video a coordenadas de mundo. |
+| `source` | Identifica la fuente de video. |
+| `status_stream` | Permite distinguir directo de respaldo/loop. |
+| `congestion` | Determina el programa semaforico adaptativo. |
+| `density` | Indicador de saturacion visual. |
+| `counts` | Conteo por clase vehicular. |
+| `total` | Umbral numerico adicional para congestion. |
+| `vehicles[].id` | Identidad fisica del track. |
+| `vehicles[].bbox` | Centro del objeto detectado. |
+| `vehicles[].confidence` | Filtro contra falsos positivos. |
+| `vehicles[].speed_px` | Velocidad reportada por vision. |
+| `vehicles[].type` | Tipo SUMO: carro, bus, camion, moto, bicicleta. |
 
 ---
 
-## Ejecutar el Middleware
-
-### Modo normal con GUI SUMO
-
-```bash
-python3 src/traci_middleware.py
-```
-
-### Modo headless (servidores / CI)
-
-```bash
-python3 src/traci_middleware.py --nogui
-```
-
-### Con duración acotada (30 s de simulación)
-
-```bash
-python3 src/traci_middleware.py --nogui --duration 30
-```
-
-### Con IP distinta de PC 1
-
-```bash
-python3 src/traci_middleware.py --endpoint http://192.168.X.Y:5000/detections
-```
-
-### Alias compatible con versión anterior
-
-```bash
-python3 src/detector_to_sumo.py
-```
-
----
-
-## Ejecutar el Dashboard
-
-El dashboard lee `runtime/sumo_metrics.json`, por lo que debe ejecutarse en paralelo al middleware. Usa el puerto `5002` para no chocar con PC 1 (`5000`) ni con el mock local (`5001`).
-
-Terminal 1:
-```bash
-python3 src/traci_middleware.py
-```
-
-Terminal 2:
-```bash
-python3 src/dashboard.py
-```
-
-Abrir:
+## 5. Archivos Principales
 
 ```text
-http://localhost:5002
+interciclo_rvh/
+├── config/
+│   └── calibration.json
+├── sim/
+│   ├── m_tecnico.net.xml
+│   ├── m_tecnico.sumocfg
+│   ├── m_migrantes.net.xml
+│   ├── m_migrantes.sumocfg
+│   ├── m_directo.net.xml
+│   ├── m_directo.sumocfg
+│   ├── routes_tecnico.rou.xml
+│   ├── routes_migrantes.rou.xml
+│   └── routes_directo.rou.xml
+├── src/
+│   ├── traci_middleware.py
+│   ├── check_calibration.py
+│   ├── detector_to_sumo.py
+│   └── mock_detections_server.py
+├── runtime/
+│   ├── auto_routes_*.rou.xml
+│   ├── sumo_metrics.json
+│   └── calibration_sample.json
+├── README.md
+└── requirements.txt
 ```
 
-La vista muestra los KPIs mínimos del PDF (`counts`, `total`, `density`, `speed_est` en px/s y `congestion`), métricas SUMO, estado del semáforo, gráficas en tiempo real y un modelo 2D simple de la intersección.
+### `src/traci_middleware.py`
 
----
+Es el nucleo del sistema. Contiene:
 
-## Calibración Validada
+- Cliente HTTP para `/detections`.
+- Seleccion de escenario.
+- Generacion automatica de rutas.
+- Conversion de detecciones a vehiculos SUMO.
+- Inferencia de ruta.
+- Control semaforico.
+- Escritura de metricas.
 
-> Los parámetros siguientes fueron validados con capturas del endpoint de PC 1
-> el 17 de mayo de 2026. Confirmar `source.status_stream` en `runtime/sumo_metrics.json`
-> antes de la defensa para distinguir `LIVE` de `fallback loop`.
-> Ver detalles completos en `CALIBRATION_REAL_FINAL.md` y `CALIBRATION_SUMMARY.md`.
+### `config/calibration.json`
 
-### Archivo de calibración: `config/calibration.json`
+Centraliza parametros de calibracion:
 
 ```json
 {
@@ -189,334 +187,739 @@ La vista muestra los KPIs mínimos del PDF (`counts`, `total`, `density`, `speed
   "pixels_per_meter": 40,
   "detector_fps": 16,
   "speed_unit": "px_per_second",
-  "origin_x": 0,
-  "origin_y": 0,
-  "min_confidence_by_type": {
-    "car": 0.25,
-    "bus": 0.55,
-    "truck": 0.50,
-    "motorcycle": 0.30,
-    "bicycle": 0.30
-  },
   "route_mode": "motion",
   "route_warmup_observations": 2,
   "route_min_delta_px": 30,
   "use_homography": true,
   "route_min_delta_m": 0.75,
-  "tls_id": "766908551",
-  "green_phases": [0, 2]
+  "default_scenario": "auto",
+  "fallback_scenario": "m_tecnico",
+  "auto_generate_routes": true
 }
 ```
 
-### Parámetros clave explicados
+---
 
-#### `pixels_per_meter = 40`
+## 6. Seleccion Automatica de Escenario
 
-Relación de escala validada con múltiples puntos del frame 1920×1080:
+La PC 1 envia `current_map`. El middleware normaliza ese nombre y lo cruza con la tabla interna de escenarios:
 
+| `current_map` | Archivo SUMO | Semaforo |
+|---|---|---|
+| `m_tecnico` | `sim/m_tecnico.sumocfg` | `766908551` |
+| `m_migrantes` | `sim/m_migrantes.sumocfg` | `J0` |
+| `m_directo` | `sim/m_directo.sumocfg` | `J6` |
+| sin respuesta inicial | `sim/m_tecnico.sumocfg` | `766908551` |
+
+Esta decision evita un error tipico: abrir un mapa SUMO mientras el video pertenece a otro escenario. Si `current_map` cambia durante la ejecucion, el middleware avisa y deja de inyectar vehiculos de ese mapa nuevo, porque SUMO no permite reemplazar la red vial en caliente. La solucion correcta es reiniciar el middleware para cargar el nuevo `.sumocfg`.
+
+### Defensa ante el docente
+
+No se codifico una sola interseccion fija. El sistema es multi-escenario: el mapa se selecciona desde el JSON del modulo de percepcion. Esto permite que la simulacion siga a la fuente de video activa sin editar manualmente rutas o configuraciones.
+
+---
+
+## 7. Generacion Automatica de Rutas
+
+### Problema
+
+Cada `.net.xml` importado desde OSM tiene IDs de edges diferentes:
+
+- `m_tecnico` usa edges como `-552272187#1`.
+- `m_migrantes` usa edges como `-1077779468`.
+- `m_directo` usa edges como `401297324#0.38`.
+
+Si el middleware dependiera de nombres fijos, solo funcionaria con un mapa. Por eso se implemento un generador automatico de rutas.
+
+### Solucion implementada
+
+Con `auto_generate_routes = true`, el middleware:
+
+1. Lee el `.sumocfg` activo.
+2. Extrae el `.net.xml` correspondiente.
+3. Busca conexiones controladas por el semaforo del escenario.
+4. Lee la geometria (`shape`) de cada edge.
+5. Calcula el angulo de cada edge.
+6. Selecciona la mejor pareja entrada-salida para cada ruta logica.
+7. Escribe un archivo `runtime/auto_routes_<escenario>.rou.xml`.
+8. Arranca SUMO con `--route-files runtime/auto_routes_<escenario>.rou.xml`.
+
+### Rutas logicas expuestas
+
+| Ruta logica | Significado |
+|---|---|
+| `west_east` | Oeste hacia Este |
+| `east_west` | Este hacia Oeste |
+| `south_north` | Sur hacia Norte |
+| `north_south` | Norte hacia Sur |
+
+### Criterio geometrico
+
+Cada ruta logica tiene un angulo esperado:
+
+```python
+ROUTE_BEARINGS = {
+    "west_east": 0.0,
+    "south_north": 90.0,
+    "east_west": 180.0,
+    "north_south": 270.0,
+}
 ```
-[400 px, 359 px]  → [10.00 m, 18.03 m]  ✓
-[526 px, 348 px]  → [13.16 m, 18.30 m]  ✓
-[174 px, 361 px]  → [ 4.35 m, 17.99 m]  ✓
-Error estimado: < 3 %
+
+Para cada conexion candidata `(from_edge, to_edge)`, el middleware calcula un puntaje:
+
+```text
+score =
+  0.55 * diferencia_angular(from_edge, direccion_objetivo)
++ 0.35 * diferencia_angular(to_edge, direccion_objetivo)
++ 0.10 * diferencia_angular(from_edge, to_edge)
 ```
 
-Derivación: `140 px / 3.5 m (ancho carril) = 40 px/m`
+La mejor conexion es la de menor `score`.
 
-#### `speed_unit = "px_per_second"`
+### Ejemplo real: `m_tecnico`
 
-El campo `speed_px` de PC 1 representa píxeles por segundo (no por frame).
+Archivo generado:
 
-```
-Conversión: v_ms = speed_px / pixels_per_meter
-Ejemplo:    160 px/s ÷ 40 = 4.0 m/s  (tráfico urbano típico)
-Rango obs.: 0.5 m/s (detenido) – 13.9 m/s (máximo car)
+```text
+runtime/auto_routes_m_tecnico.rou.xml
 ```
 
-Si en algún momento las velocidades parecen anómalas, probar:
+Rutas generadas:
+
+```xml
+<route id="west_east" edges="-552272187#1 -552272187#0"/>
+<route id="east_west" edges="552272187#0.126 552272187#1"/>
+<route id="south_north" edges="86134858#0.396 86134858#1"/>
+<route id="north_south" edges="-86134858#10 -86134858#0"/>
+```
+
+### Respaldo estatico
+
+Los archivos `sim/routes_*.rou.xml` se mantienen como respaldo. Se pueden usar con:
+
+```bash
+python3 src/traci_middleware.py --no-auto-routes
+```
+
+### Defensa ante el docente
+
+La generacion automatica de rutas demuestra que la solucion no es un hardcode fragil. El sistema se adapta al grafo vial real del mapa SUMO seleccionado y conserva nombres logicos estables para el resto del pipeline.
+
+---
+
+## 8. Homografia y Conversion de Coordenadas
+
+La PC 1 envia una matriz `homography_matrix`. Esta matriz permite proyectar un punto del plano de imagen a coordenadas de mundo.
+
+Para cada vehiculo:
+
+1. Se calcula el centro del bbox:
+
+```python
+cx = (x1 + x2) / 2
+cy = (y1 + y2) / 2
+```
+
+2. Si hay homografia activa:
+
+```text
+[X, Y, W]^T = H * [cx, cy, 1]^T
+world_x = X / W
+world_y = Y / W
+```
+
+3. Si no hay homografia, se usa conversion lineal:
+
+```python
+world_x = origin_x + center_x_px / pixels_per_meter
+world_y = origin_y + (frame_height - center_y_px) / pixels_per_meter
+```
+
+### Parametros relevantes
+
+| Parametro | Valor | Justificacion |
+|---|---:|---|
+| `frame_width` | 1920 | Resolucion del frame recibido. |
+| `frame_height` | 1080 | Resolucion del frame recibido. |
+| `pixels_per_meter` | 40 | Fallback lineal si no llega homografia. |
+| `use_homography` | `true` | Mayor fidelidad ante perspectiva de camara. |
+| `route_min_delta_m` | 0.75 | Desplazamiento minimo para inferir movimiento en mundo. |
+
+### Defensa ante el docente
+
+La homografia es clave porque una camara en perspectiva no conserva proporciones: un desplazamiento de 20 px cerca del horizonte no representa lo mismo que 20 px cerca de la camara. Usar homografia reduce ese error y permite inferir mejor la direccion del vehiculo.
+
+---
+
+## 9. Conversion de Velocidad
+
+El JSON trae `speed_px`. En la configuracion actual se interpreta como pixeles por segundo:
+
+```json
+"speed_unit": "px_per_second"
+```
+
+Conversion:
+
+```python
+speed_ms = speed_px / pixels_per_meter
+```
+
+Si la PC 1 cambiara la semantica y enviara pixeles por frame, el middleware puede ejecutarse con:
 
 ```bash
 python3 src/traci_middleware.py --speed-unit px_per_frame
-# Fórmula alternativa: v_ms = (speed_px × detector_fps) / pixels_per_meter
 ```
 
-#### `frame_width = 1920` / `frame_height = 1080`
-
-Confirmado desde `/video_feed` de PC 1. La conversión Y se invierte:
+Formula alternativa:
 
 ```python
-world_x = origin_x + (center_x_px / pixels_per_meter)
-world_y = origin_y + ((frame_height - center_y_px) / pixels_per_meter)
-# Origen (0,0) SUMO = esquina inferior-izquierda del frame
+speed_ms = (speed_px * detector_fps) / pixels_per_meter
 ```
 
-#### `route_warmup_observations = 2`
+### Saturacion por tipo
 
-El middleware acumula posiciones del mismo `track_id` para inferir dirección de movimiento. Con 2 observaciones a 200 ms:
+Para evitar velocidades fisicamente exageradas, el middleware limita la velocidad maxima por tipo:
 
-```
-Latencia mínima de inyección: 2 × 200 ms = 400 ms
-```
+| Tipo | Velocidad maxima aproximada |
+|---|---:|
+| `car` | 13.9 m/s |
+| `bus` | 11.1 m/s |
+| `truck` | 11.1 m/s |
+| `motorcycle` | 15.0 m/s |
+| `bicycle` | 5.5 m/s |
 
-Esto reduce el retraso visual entre el video y SUMO. Para mayor estabilidad de ruta se puede subir a 3 o 5; para respuesta rápida se mantiene en 2.
+SUMO puede imprimir warnings como:
 
-#### `use_homography = true`
-
-Si PC 1 envía `homography_matrix`, el middleware proyecta centroides de píxeles a coordenadas de mundo y usa `route_min_delta_m = 0.75` para inferir dirección. Si ese campo no llega en el JSON, cae automáticamente al modelo lineal `pixels_per_meter`.
-
-**Lógica de inferencia completa:**
-
-```
-1. Si route_mode = "motion":
-   a. Esperar route_warmup_observations frames del mismo track_id
-   b. Calcular dx, dy entre primera y última observación
-   c. Si hay homografía activa, usar route_min_delta_m
-   d. Si no hay homografía, usar route_min_delta_px
-   e. Si movimiento insuficiente → fallback a posición del bbox (zona del frame)
-   f. Si aún no hay suficientes obs. → vehículo se pospone (no se inyecta)
-2. Si route_mode = "bbox":
-   - Asignar ruta directamente por zona del bbox (inmediato, sin latencia)
+```text
+Choosing new speed factor ...
 ```
 
-**Advertencia**: vehículos con < `route_warmup_observations` × `poll_interval` segundos en frame no serán inyectados en modo `motion`. Usar `--route-mode bbox` para máxima cobertura (menor precisión de ruta).
+Esto no es un error: SUMO ajusta internamente el factor de velocidad para poder cumplir la velocidad de salida solicitada.
 
 ---
 
-## Filtros de Confianza
+## 10. Gestion de Identidad Vehicular
 
-El middleware rechaza detecciones de baja confianza antes de contactar TraCI. Esto es crítico: sin filtros, los falsos positivos de `bus` y `truck` insertan vehículos de 12 m / 8 m que no existen y bloquean la simulación.
+### Problema observado
 
+El detector puede cambiar momentaneamente la clase de un mismo objeto:
+
+```text
+id=12941 type=bus
+id=12941 type=car
 ```
-Resultado empírico: 15+ detecciones filtradas por ciclo de 30 s
+
+Si la identidad se construyera como `type:id`, SUMO podria duplicar el mismo vehiculo.
+
+### Solucion implementada
+
+El middleware usa el `id` del tracker como identidad fisica:
+
+```python
+track_key = f"track:{physical_id}"
 ```
 
-Umbrales validados en `config/calibration.json`:
+El `type` se usa para crear el `vType` al insertar el vehiculo, pero no para distinguir la identidad del track.
 
-| Tipo | Umbral | Motivo |
-|------|--------|--------|
-| `car` | 0.25 | Clase dominante; YOLO muy seguro |
-| `motorcycle` | 0.30 | Similar a car en escenas urbanas |
-| `bicycle` | 0.30 | Rara en este stream; umbral bajo para no perderlas |
-| `truck` | 0.50 | Alto: falsos positivos comunes (conf. 0.358–0.485 observadas) |
-| `bus` | 0.55 | El más alto: tamaño enorme si es FP |
+### Defensa ante el docente
 
-Para aceptar todos los `truck` reales cuando el detector reporte confianza baja:
+Esta decision reconoce una propiedad real de los modelos de vision: la clasificacion puede fluctuar, pero el ID de tracking es la senal mas estable para representar continuidad fisica. Separar identidad y clase reduce duplicados y mejora la consistencia temporal.
+
+---
+
+## 11. Filtros de Confianza
+
+El middleware filtra detecciones antes de insertarlas en SUMO:
+
+```json
+"min_confidence_by_type": {
+  "car": 0.25,
+  "bus": 0.55,
+  "truck": 0.50,
+  "motorcycle": 0.30,
+  "bicycle": 0.30
+}
+```
+
+Justificacion:
+
+- `car` es la clase dominante y suele ser estable.
+- `bus` y `truck` son mas costosos en la simulacion porque ocupan mas espacio; un falso positivo puede bloquear el cruce.
+- `motorcycle` y `bicycle` tienen umbral intermedio para no perder objetos pequenos.
+
+### Ajuste rapido
+
+Para endurecer globalmente:
 
 ```bash
 python3 src/traci_middleware.py --min-confidence 0.4
-# O editar calibration.json: "truck": 0.45
 ```
+
+Para ajustar por clase, editar `config/calibration.json`.
 
 ---
 
-## Inferencia de Rutas — Red SUMO
+## 12. Inferencia de Ruta
 
-La configuración activa usa `sim/map1int_50m.net.xml`, una red compacta de una intersección de cuatro brazos. Los carriles externos útiles quedan alrededor de 40 m por brazo, suficiente para que los vehículos entren rápido al cruce durante la demostración. Las rutas disponibles en `sim/routes.rou.xml`:
+El JSON actual no trae:
 
-| Route ID | Edges SUMO | Dirección real |
-|----------|-----------|----------------|
-| `west_east` | `-552272187#1 -552272187#0` | Oeste → Este |
-| `east_west` | `552272187#0 552272187#1` | Este → Oeste |
-| `south_north` | `86134858#0 86134858#1` | Sur → Norte |
-| `north_south` | `-86134858#1 -86134858#0` | Norte → Sur |
+- `edge`
+- `lane`
+- `route_id`
+- `entry_direction`
+- `exit_direction`
 
-Asignación por zona del frame (fallback `bbox`):
+Por eso la PC 2 infiere la ruta con dos fuentes:
 
+### 1. Movimiento del track
+
+Se acumulan observaciones del mismo `id`:
+
+```text
+(t1, x1, y1)
+(t2, x2, y2)
 ```
-cx < 33 % frame_width  → west_east
-cx > 66 % frame_width  → east_west
-cy < 50 % frame_height → north_south
-cy ≥ 50 % frame_height → south_north
+
+Luego se calcula:
+
+```python
+dx = x2 - x1
+dy = y2 - y1
 ```
 
-El JSON de PC 1 no trae `edge`, `lane` ni `route_id`. Por eso PC 2 infiere la ruta con dos señales:
+Si el desplazamiento supera el umbral:
 
-1. Movimiento del mismo `track_id` entre observaciones consecutivas.
-2. Posición del bbox como respaldo cuando el movimiento todavía es insuficiente.
+- Movimiento horizontal positivo -> `west_east`.
+- Movimiento horizontal negativo -> `east_west`.
+- Movimiento vertical positivo -> `north_south`.
+- Movimiento vertical negativo -> `south_north`.
 
-Como mejora futura, PC 1 podría enviar un campo `edge_hint` o `route_hint` desde ROIs calibradas sobre el video.
+Con homografia activa, el umbral es `route_min_delta_m`. Sin homografia, se usa `route_min_delta_px`.
+
+### 2. Fallback por posicion del bbox
+
+Si el movimiento aun es insuficiente, se usa la zona del frame:
+
+```text
+cx < 33% frame_width  -> west_east
+cx > 66% frame_width  -> east_west
+cy < 50% frame_height -> north_south
+cy >= 50% frame_height -> south_north
+```
+
+### Latencia controlada
+
+```json
+"route_warmup_observations": 2
+```
+
+Con dos observaciones se reduce la latencia de insercion sin depender de un solo frame.
+
+### Defensa ante el docente
+
+Como el detector no envia edge ni ruta, la simulacion no puede conocer giros reales con certeza absoluta. La inferencia implementada usa continuidad temporal y homografia para tomar la mejor decision posible con los datos disponibles. La mejora natural seria que la PC 1 envie `route_hint` o `edge_hint` basado en ROIs calibradas.
 
 ---
 
-## Control Semaforico Adaptativo
+## 13. Insercion de Vehiculos en SUMO
 
-Traffic light ID `766908551` (configurable). Estrategias según `congestion` y `total` del JSON:
+La insercion ocurre con TraCI:
 
-| Condición | Estrategia | Duración verde |
-|-----------|------------|----------------|
-| `LOW` / total 0–3 | `tl_green_wave` | 18 s |
-| `MEDIUM` / total 4–7 | `tl_normal` | 25 s |
-| `HIGH` / total 8–12 | `tl_adaptive` | 35 s |
-| `CRITICAL` / total 13+ | `tl_emergency` | 45 s (fase rotativa) |
+```python
+traci.vehicle.add(
+    vehID=veh_id,
+    routeID=route_id,
+    typeID=sumo_type,
+    depart="now",
+    departLane="best",
+    departPos="base",
+    departSpeed=f"{speed_ms:.2f}",
+)
+```
 
-Resultado de calibración: el tráfico del stream real oscila entre `LOW` y `MEDIUM` (27 % / 73 %). Estrategias `tl_adaptive` y `tl_emergency` activadas y validadas en pruebas con mock server.
+Luego se aplica color segun tipo:
+
+| Tipo | Color SUMO |
+|---|---|
+| `car` | Verde |
+| `bus` | Azul |
+| `truck` | Cian |
+| `motorcycle` | Magenta |
+| `bicycle` | Naranja |
+
+### Evitar vehiculos congelados
+
+Cuando un vehiculo ya existe, el middleware no fuerza continuamente su velocidad. Usa:
+
+```python
+traci.vehicle.setSpeed(veh_id, -1)
+```
+
+Esto devuelve el control al modelo interno de SUMO para que el vehiculo frene ante un semaforo rojo y acelere con verde.
+
+### Limpieza de tracks
+
+Si un track desaparece, el sistema no elimina agresivamente vehiculos que ya avanzaron. Esto evita borrar vehiculos detenidos en rojo solo porque el detector dejo de verlos por un momento.
 
 ---
 
-## Herramientas de Validación
+## 14. Control Semaforico Adaptativo
 
-### 1. Verificar calibración sin SUMO
+El middleware lee:
 
-```bash
-# 20 muestras, una cada 200 ms
-python3 src/check_calibration.py --samples 20 --interval 0.2
-```
+- `congestion`
+- `total`
 
-Imprime por vehículo: `center_px`, `sumo_xy_m`, `speed_ms`, `route_guess_motion`, `route_guess_bbox`.
-Escribe también `runtime/calibration_sample.json`.
+Y ajusta la duracion de fase:
 
-### 2. Prueba local sin PC 1 (mock server)
+| Condicion | Programa | Duracion objetivo |
+|---|---|---:|
+| `LOW` o `total <= 3` | `tl_green_wave` | 18 s |
+| `MEDIUM` o `total <= 7` | `tl_normal` | 25 s |
+| `HIGH` o `total <= 12` | `tl_adaptive` | 35 s |
+| `CRITICAL` o `total >= 13` | `tl_emergency` | 45 s |
 
-Terminal 1:
-```bash
-python3 src/mock_detections_server.py
-# Escucha en http://127.0.0.1:5001/detections
-```
+### Cuidado implementado
 
-Terminal 2:
-```bash
-python3 src/traci_middleware.py \
-  --endpoint http://127.0.0.1:5001/detections \
-  --nogui --duration 60
-```
+No se resetea la duracion del semaforo en cada poll. Solo se actualiza al entrar a una nueva fase verde. Esto evita un bug clasico: si la congestion oscila entre `MEDIUM` y `HIGH`, el semaforo podria reiniciar el temporizador indefinidamente y nunca cambiar de fase.
 
-### 3. Sincronización posicional exacta (debug)
+### Defensa ante el docente
 
-```bash
-# Activa traci.vehicle.moveToXY — overhead ~15-20 %
-python3 src/traci_middleware.py --sync-position
-```
-
-Recomendación: usar solo para depuración de coordenadas. En producción, mantener desactivado.
-
-### 4. Dashboard web
-
-```bash
-python3 src/dashboard.py
-```
-
-Abrir `http://localhost:5002`. El dashboard actualiza cada 2 s y conserva un historial local en el navegador para las gráficas.
+No se trata solo de mostrar vehiculos. El sistema usa la percepcion como entrada de control: la simulacion responde a la carga vehicular detectada.
 
 ---
 
-## Métricas de Salida
+## 15. Metricas de Diagnostico
 
-Cada ciclo de polling escribe `runtime/sumo_metrics.json`:
+Cada ciclo escribe:
+
+```text
+runtime/sumo_metrics.json
+```
+
+Campos relevantes:
 
 ```json
 {
-  "timestamp": 1747530045.3,
-  "sim_time": 9.0,
-  "calibration": { "pixels_per_meter": 40, "frame_width": 1920, "..." },
-  "source": {
-    "status_stream": "LIVE",
-    "total": 5,
-    "density": 0.25,
-    "congestion": "MEDIUM",
-    "counts": {"car": 4, "bus": 0, "truck": 1, "motorcycle": 0, "bicycle": 0}
+  "calibration": {
+    "scenario": "m_tecnico",
+    "auto_routes_active": true,
+    "route_file": "runtime/auto_routes_m_tecnico.rou.xml",
+    "route_edges": {
+      "west_east": ["-552272187#1", "-552272187#0"]
+    },
+    "homography_active": true,
+    "tls_id": "766908551"
   },
-	  "sumo": {
-	    "active_vehicles": 25,
-	    "loaded_pending": 2,
-	    "arrived_this_step": 1,
-	    "mean_speed_ms": 4.355,
-    "mean_waiting_s": 0.8,
-    "tls_phase": 0,
-    "tls_program": "tl_normal",
-    "injected_this_poll": 1,
-	    "skipped_this_poll": {"confianza_baja:truck:0.432<0.500": 1},
-	    "route_sources_this_poll": {"movimiento:-269.5,12.0": 3, "bbox_por_movimiento_insuficiente": 1}
-	  },
-	  "calibrated_vehicles": [
-	    {
-	      "id": 535,
-	      "type": "car",
-	      "confidence": 0.87,
-	      "speed_px": 160.0,
-	      "speed_ms": 4.0,
-	      "center_px": [400.0, 359.0],
-	      "sumo_xy_m": [10.0, 18.025],
-	      "route_guess_motion": "west_east",
-	      "route_guess_bbox": "west_east",
-	      "track_observations": 2
-	    }
-	  ]
-	}
-	```
+  "source": {
+    "current_map": "m_tecnico",
+    "video_source": "respaldo1",
+    "status_stream": "fallback loop",
+    "total": 8,
+    "density": 0.4,
+    "congestion": "HIGH"
+  },
+  "sumo": {
+    "active_vehicles": 18,
+    "mean_speed_ms": 6.919,
+    "mean_waiting_s": 0.1,
+    "tls_program": "tl_adaptive",
+    "tls_phase": 0
+  }
+}
+```
 
-Resultados empíricos tras 30 s de simulación con datos LIVE:
+Comando util:
 
-| Métrica | Valor medido |
-|---------|-------------|
-| Vehículos activos (final) | 25 |
-| Velocidad media SUMO | 4.355 m/s |
-| Ciclos completados | 150+ |
-| Vehículos inyectados | 20+ |
-| Errores TraCI | 0 |
-| Estrategia semaforica predominante | `tl_normal` (MEDIUM) |
+```bash
+jq '{scenario: .calibration.scenario, routes: .calibration.route_edges, source: .source, sumo: .sumo}' runtime/sumo_metrics.json
+```
 
 ---
 
-## Estructura del Repositorio
+## 16. Ejecucion
+
+### Ejecutar con SUMO-GUI
+
+```bash
+cd /home/carlos/Documentos/interciclo_rvh
+python3 src/traci_middleware.py
+```
+
+### Ejecutar sin GUI
+
+```bash
+python3 src/traci_middleware.py --nogui
+```
+
+### Forzar escenario
+
+```bash
+python3 src/traci_middleware.py --scenario m_tecnico
+python3 src/traci_middleware.py --scenario m_migrantes
+python3 src/traci_middleware.py --scenario m_directo
+```
+
+### Usar otra IP
+
+```bash
+python3 src/traci_middleware.py --endpoint http://IP_DE_PC1:5000/detections
+```
+
+### Prueba corta
+
+```bash
+python3 src/traci_middleware.py --nogui --duration 12 --traci-port 8825
+```
+
+### Ver contrato real
+
+```bash
+curl -s http://10.24.163.61:5000/detections | jq .
+```
+
+---
+
+## 17. Validacion Realizada
+
+Se realizaron pruebas de pre-vuelo con la IP real de la PC 1:
+
+```bash
+curl -s http://10.24.163.61:5000/detections | jq .
+python3 -m py_compile src/traci_middleware.py src/check_calibration.py src/mock_detections_server.py scripts/analyze_endpoint.py
+sumo -c sim/m_tecnico.sumocfg --end 1
+sumo -c sim/m_migrantes.sumocfg --end 1
+sumo -c sim/m_directo.sumocfg --end 1
+python3 src/check_calibration.py --samples 4 --interval 0.2
+python3 src/traci_middleware.py --nogui --duration 12 --traci-port 8825
+sumo-gui --version
+```
+
+Resultado de la prueba:
+
+| Validacion | Resultado |
+|---|---|
+| Endpoint PC 1 responde | Correcto |
+| JSON contiene `current_map` | Correcto |
+| JSON contiene `homography_matrix` | Correcto |
+| Python compila | Correcto |
+| SUMO carga `m_tecnico` | Correcto |
+| SUMO carga `m_migrantes` | Correcto |
+| SUMO carga `m_directo` | Correcto |
+| Rutas automaticas activas | Correcto |
+| Insercion TraCI | Correcto |
+| Errores Python/TraCI | Ninguno en prueba |
+| Visualizacion local | Eliminada intencionalmente |
+
+Advertencias observadas:
 
 ```text
-interciclo_rvh/
-├── config/
-│   └── calibration.json         # Parámetros de escala y filtros (EDITAR aquí)
-	├── runtime/
-	│   ├── sumo_metrics.json        # Último snapshot de métricas (escrito en vivo)
-	│   └── calibration_sample.json  # Salida de check_calibration.py
-	├── sim/
-	│   ├── intersection.sumocfg     # Configuración SUMO (apunta a map1int_50m.net.xml)
-	│   ├── map1int_50m.net.xml      # Red compacta activa (~40 m útiles por brazo)
-	│   ├── map1int_50m.{nod,edg}.xml # Fuentes de la red compacta
-	│   ├── map1int_100m.*           # Variante conservada para pruebas
-	│   ├── map1int.net.xml          # Red original importada de OSM
-	│   ├── map1int.{osm,poly.xml}   # Fuente OSM y POIs originales
-	│   └── routes.rou.xml           # vTypes + 4 rutas cardinales
-	├── src/
-	│   ├── traci_middleware.py      # Middleware principal (Fase 2)
-	│   ├── dashboard.py             # Dashboard web (puerto 5002)
-	│   ├── detector_to_sumo.py      # Alias backward-compatible
-	│   ├── check_calibration.py     # Validación px→m sin SUMO
-	│   └── mock_detections_server.py # API mock local (puerto 5001)
-├── CALIBRATION_REAL_FINAL.md    # Resultados empíricos LIVE (17-may-2026)
-├── CALIBRATION_SUMMARY.md       # Resumen ejecutivo de todas las calibraciones
-├── QUICK_REFERENCE.md           # Comandos de consulta rápida
-├── contexto_companero.md        # Documentación de Fase 1 (inmutable)
-├── requirements.txt             # Dependencias Python
-└── README.md                    # Este archivo
+Unused states in tlLogic '766908551'
+Choosing new speed factor ...
+```
+
+Interpretacion:
+
+- `Unused states`: warning del programa semaforico importado desde SUMO; no bloquea la simulacion.
+- `Choosing new speed factor`: SUMO ajusta la velocidad deseada del vehiculo; no es un error.
+
+---
+
+## 18. Dependencias
+
+```text
+requests
+traci
+sumolib
+```
+
+Instalacion:
+
+```bash
+pip install -r requirements.txt
+```
+
+SUMO debe estar instalado en el sistema:
+
+```bash
+sumo --version
+sumo-gui --version
+```
+
+Version validada:
+
+```text
+Eclipse SUMO 1.18.0
 ```
 
 ---
 
-## Parámetros CLI Completos
+## 19. Parametros CLI Relevantes
 
-```
-python3 src/traci_middleware.py [opciones]
+```text
+--endpoint URL
+    URL del endpoint /detections.
 
-  --endpoint URL          URL del endpoint /detections  [192.168.18.47:5000]
-  --nogui                 Ejecutar SUMO sin GUI
-  --duration SECS         Segundos de simulación (0 = infinito)
-  --poll-interval SECS    Intervalo de polling API  [0.2]
-  --step-length SECS      Paso de simulación SUMO  [0.2]
-  --traci-port PORT        Puerto TraCI local  [8813]
-  --calibration PATH      Archivo JSON de calibración
-  --pixels-per-meter N    Override escala px/m
-  --frame-width N         Override ancho del frame
-  --frame-height N        Override alto del frame
-  --detector-fps N        FPS del detector (para px_per_frame)
-  --speed-unit MODE       px_per_second | px_per_frame
-  --sync-position         Activar moveToXY (debug, overhead ~15 %)
-  --route-mode MODE       motion | bbox
-  --route-warmup-observations N  Obs. mínimas para inferir ruta  [2]
-  --route-min-delta-px N  Desplazamiento mínimo en px  [30]
-  --route-min-delta-m N   Desplazamiento mínimo con homografía  [0.75]
-  --no-homography         Ignorar homography_matrix y usar px/m lineal
-  --min-confidence N      Umbral global de confianza
-  --max-add-per-poll N    Límite de vehículos nuevos por ciclo  [12]
-  --track-timeout SECS    Tiempo antes de considerar track obsoleto  [3.0]
-  --tls-id ID             ID del semáforo SUMO
-  --metrics-file PATH     Donde escribir sumo_metrics.json
-  --no-realtime           No sincronizar SUMO con reloj real
+--scenario NAME
+    auto, map1int_50m, m_tecnico, m_migrantes, m_directo.
+
+--nogui
+    Ejecuta SUMO sin interfaz grafica.
+
+--duration SECS
+    Duracion de simulacion. 0 significa indefinido.
+
+--poll-interval SECS
+    Intervalo de consulta al endpoint.
+
+--step-length SECS
+    Paso temporal de SUMO.
+
+--sync-position
+    Usa moveToXY. Util para debug, mas costoso.
+
+--route-mode motion|bbox
+    Modo de inferencia de ruta.
+
+--no-auto-routes
+    Usa routes_*.rou.xml en lugar de generar rutas desde el .net.xml.
+
+--no-homography
+    Ignora homography_matrix y usa conversion lineal px/m.
+
+--min-confidence N
+    Umbral global de confianza.
 ```
+
+---
+
+## 20. Preguntas Dificiles y Respuestas de Defensa
+
+### Por que usar SUMO?
+
+SUMO esta especializado en simulacion microscopica de trafico. Permite modelar vehiculos individuales, rutas, tipos, carriles, semaforos y metricas operacionales. Para un gemelo digital vial, es mas adecuado que dibujar vehiculos manualmente en una interfaz grafica.
+
+### Por que usar TraCI?
+
+TraCI permite controlar SUMO en tiempo real desde Python. Sin TraCI, la simulacion seria estatica: rutas y vehiculos tendrian que estar definidos antes de iniciar. Con TraCI, los vehiculos se insertan dinamicamente segun el video.
+
+### Por que no se usa directamente la trayectoria exacta del video?
+
+Porque el JSON no trae `edge`, `lane` ni trayectoria completa. Trae bbox, velocidad, tipo e ID. Con esos datos se puede inferir direccion, pero no conocer con certeza cada giro. Por eso el sistema usa movimiento e homografia, y deja como mejora futura que PC 1 envie `route_hint`.
+
+### Por que generar rutas automaticamente?
+
+Porque los mapas importados desde OSM no comparten IDs de edges. Si se hardcodean edges, el sistema solo sirve para un mapa. La generacion automatica permite que el mismo middleware funcione con `m_tecnico`, `m_migrantes` y `m_directo`.
+
+### Por que usar homografia?
+
+Porque el video tiene perspectiva. La homografia permite interpretar movimiento en un plano de mundo, no solo en pixeles. Esto mejora la inferencia de direccion y evita que la escala dependa de la posicion del vehiculo en la imagen.
+
+### Por que filtrar por confianza?
+
+Porque un falso positivo de bus o camion ocupa mucho espacio en SUMO y puede alterar artificialmente el trafico. Los filtros reducen errores de simulacion causados por detecciones dudosas.
+
+### Por que la visualizacion ya no esta aqui?
+
+Por separacion de responsabilidades. Esta PC queda dedicada a SUMO/TraCI. La visualizacion se ejecuta en la PC del compañero, que ya maneja el video y puede presentar la interfaz junto al stream.
+
+### Que representa `fallback loop`?
+
+Indica que PC 1 esta enviando datos desde un video/respaldo en loop, no necesariamente desde una camara en vivo. El middleware funciona igual, pero para defensa se debe aclarar si la fuente activa es `live` o `fallback loop`.
+
+---
+
+## 21. Limitaciones Conocidas
+
+1. **No hay giros reales garantizados.**  
+   Sin `route_hint` o `edge_hint`, la PC 2 infiere direccion pero no puede conocer la intencion exacta del vehiculo.
+
+2. **El tipo vehicular puede fluctuar.**  
+   El detector puede cambiar una clase entre frames. Se mitiga usando el `id` fisico como clave de tracking.
+
+3. **Los mapas OSM pueden tener semaforos con warnings.**  
+   SUMO puede advertir fases incompletas o estados no usados. Mientras SUMO cargue y TraCI controle fases, no es bloqueante.
+
+4. **La homografia depende de la calibracion de PC 1.**  
+   Si la matriz enviada no corresponde al video activo, la inferencia de rutas pierde precision.
+
+5. **No reemplaza una simulacion de demanda completa.**  
+   Es un gemelo reactivo basado en detecciones. No predice demanda futura, sino que replica y controla el estado observado.
+
+---
+
+## 22. Mejoras Futuras Recomendadas
+
+1. Agregar `route_hint` en PC 1 usando ROIs de entrada/salida.
+2. Agregar `edge_hint` para mapear detecciones a edges reales de SUMO.
+3. Diferenciar giros: norte->este, norte->oeste, etc.
+4. Calibrar una homografia independiente por cada `current_map`.
+5. Enviar `camera_id` o `source_id` para multiples camaras.
+6. Sincronizar reloj real entre PCs si se requiere analisis temporal formal.
+7. Exportar metricas agregadas por minuto para evaluacion cuantitativa.
+
+---
+
+## 23. Flujo Recomendado para Presentacion
+
+1. Verificar endpoint:
+
+```bash
+curl -s http://10.24.163.61:5000/detections | jq '{current_map, source, status_stream, total, congestion, counts}'
+```
+
+2. Ejecutar validacion rapida:
+
+```bash
+python3 src/check_calibration.py --samples 5 --interval 0.2
+```
+
+3. Ejecutar SUMO-GUI:
+
+```bash
+python3 src/traci_middleware.py
+```
+
+4. Explicar en la consola:
+
+```text
+Scenario: m_tecnico / m_migrantes / m_directo
+Auto routes: runtime/auto_routes_*.rou.xml
+Homography: use_homography=True
+Traffic light: id=...
+```
+
+5. Mostrar que `runtime/sumo_metrics.json` confirma:
+
+```bash
+jq '{scenario: .calibration.scenario, auto_routes: .calibration.auto_routes_active, source: .source, sumo: .sumo}' runtime/sumo_metrics.json
+```
+
+---
+
+## 24. Comando Principal Final
+
+```bash
+cd /home/carlos/Documentos/interciclo_rvh
+python3 src/traci_middleware.py
+```
+
+Si se desea ejecutar sin interfaz grafica:
+
+```bash
+python3 src/traci_middleware.py --nogui
+```
+
+Si se desea forzar el escenario actualmente probado:
+
+```bash
+python3 src/traci_middleware.py --scenario m_tecnico
+```
+
+---
+
+## 25. Frase de Defensa
+
+> En esta PC implementamos el puente entre la percepcion y la simulacion. No nos limitamos a leer conteos: convertimos detecciones individuales en agentes SUMO, elegimos automaticamente el mapa activo, generamos rutas compatibles desde la topologia real del `.net.xml`, usamos homografia para interpretar movimiento en coordenadas de mundo y controlamos el semaforo con una politica adaptativa basada en congestion. El resultado es una simulacion reactiva, modular y justificable tecnicamente como gemelo digital de trafico.

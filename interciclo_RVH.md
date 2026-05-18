@@ -430,7 +430,7 @@ El overhead del middleware no compromete el ciclo de 200 ms (5 Hz de polling).
 }
 ```
 
-Este archivo es la interfaz de salida de Fase 2 y puede ser consumido por cualquier dashboard externo (Fase 3).
+Este archivo es la interfaz de salida de Fase 2 y puede ser consumido por la visualización externa de Fase 3.
 
 ---
 
@@ -469,7 +469,7 @@ python3 src/check_calibration.py --samples 10 \
 
 | Tarea | Descripción | Estado |
 |---|---|---|
-| ~~Dashboard (Fase 3)~~ | ~~`src/dashboard.py` operativo en puerto 5001~~ | ✅ Completado |
+| Visualización local en PC 2 | Retirada; la visualización se ejecuta en la PC del compañero | ✅ Actualizado |
 | ~~Umbral H degenerado~~ | ~~`apply_homography`: `\|w\| < 0,05`~~ | ✅ Completado |
 
 ---
@@ -650,41 +650,9 @@ motion_route, reason = route_from_track_history(track_history, track_key, args, 
 
 ---
 
-### 12.4 Dashboard web (`src/dashboard.py`)
+### 12.4 Visualización
 
-**Descripción:** Servidor Flask en **puerto 5001** (sin conflicto con PC1 en 5000). Lee `runtime/sumo_metrics.json` y sirve una página HTML con auto-refresh cada 2 s.
-
-**Endpoints:**
-
-| Endpoint | Descripción |
-|---|---|
-| `GET /` | Página HTML del dashboard |
-| `GET /api/metrics` | Devuelve `sumo_metrics.json` como JSON |
-
-**Componentes visuales:**
-
-1. **4 KPI cards:** vehículos activos, velocidad media (m/s), espera media (s), tiempo simulado (s).
-2. **Panel de semáforo:** indicadores E-W / N-S que reflejan la fase actual con colores (verde/amarillo/rojo), etiqueta de fase y modo adaptativo.
-3. **Panel de congestión:** badge de color (verde=LOW, amarillo=MEDIUM, naranja=HIGH, rojo=CRITICAL) + barras por tipo de vehículo.
-4. **Tabla de detecciones:** snapshot con ID, tipo (con punto de color), velocidad y ruta inferida.
-
-**Colores de tipos** (idénticos a `TYPE_COLORS` en el middleware y a `routes.rou.xml`):
-
-| Tipo | CSS |
-|---|---|
-| `car` | `rgb(0,255,0)` |
-| `bus` | `rgb(0,0,255)` |
-| `truck` | `rgb(0,255,255)` |
-| `motorcycle` | `rgb(255,0,255)` |
-| `bicycle` | `rgb(255,165,0)` |
-
-**Resultado de prueba:** `OK — active: 13 / congestion: MEDIUM` ✅
-
-**Instalación de Flask:**
-```bash
-pip3 install flask --break-system-packages
-# Flask 3.1.3 instalado (PEP 668 — Ubuntu 24.04)
-```
+La visualización queda fuera de esta PC. PC 2 solo ejecuta SUMO/TraCI y conserva `runtime/sumo_metrics.json` como log de diagnóstico.
 
 ---
 
@@ -715,10 +683,6 @@ python3 src/traci_middleware.py
 
 # Iniciar simulación sin GUI
 python3 src/traci_middleware.py --nogui
-
-# Iniciar dashboard web (terminal separado)
-python3 src/dashboard.py
-# → http://localhost:5001
 
 # Verificar red SUMO (dry-run)
 sumo -c sim/intersection.sumocfg --no-step-log 2>&1 | head -20
@@ -752,10 +716,9 @@ interciclo_rvh/
 │   └── map1int_100m.poly.xml        # Polígonos de manzanas
 └── src/
     ├── traci_middleware.py          # Middleware principal (7 bugs corregidos)
-    ├── dashboard.py                 # Dashboard Flask puerto 5001 (NUEVO)
     └── check_calibration.py        # Herramienta de validación
 
-requirements.txt                     # requests, traci, sumolib, flask
+requirements.txt                     # requests, traci, sumolib
 ```
 
 ## Apéndice C — Historial de cambios (17-may-2026)
@@ -775,5 +738,5 @@ requirements.txt                     # requests, traci, sumolib, flask
 | 11 | `src/traci_middleware.py` | `snap_delta = args.route_min_delta_m` | Fix Bug 6 — route_guess_motion null |
 | 12 | `src/traci_middleware.py` | Umbral homografía `1e-9` → `0.05` | Fix Bug 7 — coordenadas absurdas |
 | 13 | `config/calibration.json` | `route_warmup_observations` 3 → 2 | Menor latencia de inyección |
-| 14 | `src/dashboard.py` | Creado — Flask puerto 5001 | Ítem de rúbrica (20 %) |
-| 15 | `requirements.txt` | Añadido `flask` | Dependencia del dashboard |
+| 14 | Servidor web local | Eliminado de PC 2 | Visualización movida a la PC del compañero |
+| 15 | `requirements.txt` | Removido `flask` | PC 2 ya no sirve interfaz web |

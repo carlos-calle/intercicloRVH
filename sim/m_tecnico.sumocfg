@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <input>
+        <net-file value="m_tecnico.net.xml"/>
+        <route-files value="routes_tecnico.rou.xml"/>
+    </input>
+    <time>
+        <begin value="0"/>
+        <end value="7200"/>
+        <step-length value="0.2"/>
+    </time>
+    <processing>
+        <time-to-teleport value="-1"/>
+        <collision.action value="warn"/>
+        <ignore-route-errors value="false"/>
+    </processing>
+    <output>
+        <tripinfo-output value="../runtime/tripinfo.xml"/>
+        <summary-output value="../runtime/summary.xml"/>
+    </output>
+    <gui_only>
+        <start value="false"/>
+        <delay value="100"/>
+    </gui_only>
+</configuration>

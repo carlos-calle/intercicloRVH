@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<routes>
+    <vType id="car" vClass="passenger" accel="2.6" decel="4.5" sigma="0.5"
+           length="4.8" minGap="2.0" maxSpeed="13.89"
+           speedFactor="1.0" speedDev="0.10" color="0,255,0,255"/>
+    <vType id="bus" vClass="bus" accel="1.0" decel="4.0" sigma="0.4"
+           length="12.0" minGap="3.0" maxSpeed="11.11"
+           speedFactor="0.95" speedDev="0.05" color="0,0,255,255"/>
+    <vType id="truck" vClass="truck" accel="1.4" decel="4.0" sigma="0.5"
+           length="6.0" minGap="2.5" maxSpeed="11.11"
+           speedFactor="0.95" speedDev="0.08" color="0,255,255,255"/>
+    <vType id="motorcycle" vClass="motorcycle" accel="3.5" decel="5.0" sigma="0.65"
+           length="2.2" minGap="1.0" maxSpeed="15.00"
+           speedFactor="1.10" speedDev="0.15" color="255,0,255,255"/>
+    <vType id="bicycle" vClass="bicycle" accel="1.0" decel="3.0" sigma="0.7"
+           length="1.8" minGap="1.0" maxSpeed="5.56"
+           speedFactor="1.0" speedDev="0.10" color="255,165,0,255"/>
+
+    <!-- Escenario m_directo: el mapa tiene 3 accesos principales; se exponen 4 rutas logicas para compatibilidad. -->
+    <route id="west_east"   edges="171299137#0.153 760139395"/>
+    <route id="east_west"   edges="401297324#0.38 539639176#1"/>
+    <route id="south_north" edges="401297371#0.48 760139395"/>
+    <route id="north_south" edges="401297324#0.38 539639175"/>
+</routes>

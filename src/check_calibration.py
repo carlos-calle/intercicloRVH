@@ -57,6 +57,7 @@ def convert_vehicle(
     args: argparse.Namespace,
     track_history: dict[str, list[tuple[float, float, float]]] | None = None,
     homography: list[list[float]] | None = None,
+    track_coord_type: dict[str, str] | None = None,
 ) -> dict:
     vehicle_type = str(vehicle.get("type", "car")).lower()
     sumo_type = SUMO_TYPES.get(vehicle_type, "car")
@@ -91,10 +92,11 @@ def convert_vehicle(
 
         if track_history is not None:
             _, _, track_key = physical_identity(vehicle)
-            using_world = homography is not None and args.use_homography
+            using_world = track_coord_type is not None and track_coord_type.get(track_key) == "world"
             min_delta_override = args.route_min_delta_m if using_world else None
             motion_route, reason = route_from_track_history(track_history, track_key, args, min_delta_override)
             result["track_observations"] = len(track_history.get(track_key, []))
+            result["track_coord_type"] = track_coord_type.get(track_key) if track_coord_type else None
             result["route_guess_motion"] = motion_route
             result["route_reason"] = reason
 
@@ -142,10 +144,14 @@ def main() -> None:
             track_coord_type[track_key] = current_coord
 
             append_track_observation(track_history, track_key, vehicle, now_wall, world_pos=world_pos)
-            converted.append(convert_vehicle(vehicle, args, track_history, homography))
+            converted.append(convert_vehicle(vehicle, args, track_history, homography, track_coord_type))
         snapshot = {
             "timestamp": payload.get("timestamp"),
             "sample": sample,
+            "current_map": payload.get("current_map"),
+            "source": payload.get("source"),
+            "status_stream": payload.get("status_stream"),
+            "homography_active": homography is not None and args.use_homography,
             "total": payload.get("total"),
             "density": payload.get("density"),
             "congestion": payload.get("congestion"),
@@ -153,7 +159,11 @@ def main() -> None:
         }
         snapshots.append(snapshot)
 
-        print(f"\nSample {sample}: total={snapshot['total']} congestion={snapshot['congestion']}")
+        print(
+            f"\nSample {sample}: map={snapshot['current_map'] or '-'} "
+            f"source={snapshot['source'] or '-'} total={snapshot['total']} "
+            f"congestion={snapshot['congestion']} homography={snapshot['homography_active']}"
+        )
         print("id    type        center_px          sumo_xy_m          speed_ms  route_motion  route_bbox")
         for vehicle in converted[:10]:
             print(

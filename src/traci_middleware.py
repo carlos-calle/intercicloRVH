@@ -6,10 +6,13 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import math
 import re
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
 
 import requests
 import traci
@@ -17,14 +20,47 @@ from sumolib import checkBinary
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_ENDPOINT = "http://192.168.18.47:5000/detections"
+DEFAULT_ENDPOINT = "http://10.24.163.61:5000/detections"
 DEFAULT_SUMO_CONFIG = ROOT / "sim" / "intersection.sumocfg"
 DEFAULT_METRICS_FILE = ROOT / "runtime" / "sumo_metrics.json"
 DEFAULT_CALIBRATION_FILE = ROOT / "config" / "calibration.json"
 
 DEFAULT_TLS_ID = "766908551"
 ROUTES = ("west_east", "east_west", "south_north", "north_south")
+ROUTE_BEARINGS = {
+    "west_east": 0.0,
+    "south_north": 90.0,
+    "east_west": 180.0,
+    "north_south": 270.0,
+}
 DEFAULT_GREEN_PHASES = (0, 2)
+
+SCENARIOS: dict[str, dict[str, Any]] = {
+    "map1int_50m": {
+        "sumo_config": ROOT / "sim" / "intersection.sumocfg",
+        "tls_id": "766908551",
+        "green_phases": (0, 2),
+        "routes": ROUTES,
+    },
+    "m_tecnico": {
+        "sumo_config": ROOT / "sim" / "m_tecnico.sumocfg",
+        "tls_id": "766908551",
+        "green_phases": (0, 2),
+        "routes": ROUTES,
+    },
+    "m_migrantes": {
+        "sumo_config": ROOT / "sim" / "m_migrantes.sumocfg",
+        "tls_id": "J0",
+        "green_phases": (0, 2),
+        "routes": ROUTES,
+    },
+    "m_directo": {
+        "sumo_config": ROOT / "sim" / "m_directo.sumocfg",
+        "tls_id": "J6",
+        "green_phases": (0, 2),
+        "routes": ROUTES,
+    },
+}
 
 # Estado de seguimiento del semáforo — evita resetear setPhaseDuration en cada poll
 _tls_last_phase: int = -1
@@ -91,6 +127,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="Traffic Gemelo /detections URL.")
     parser.add_argument("--sumo-config", default=str(DEFAULT_SUMO_CONFIG), help="SUMO .sumocfg path.")
+    parser.add_argument(
+        "--scenario",
+        default=None,
+        help="Scenario/map to run: auto, map1int_50m, m_tecnico, m_migrantes, m_directo.",
+    )
     parser.add_argument("--nogui", action="store_true", help="Run SUMO without the GUI.")
     parser.add_argument("--poll-interval", type=float, default=0.2, help="Seconds between API polls.")
     parser.add_argument("--step-length", type=float, default=0.2, help="SUMO simulation step length.")
@@ -137,6 +178,11 @@ def parse_args() -> argparse.Namespace:
         help="Minimum track displacement in pixels needed to infer a route from motion.",
     )
     parser.add_argument("--metrics-file", default=str(DEFAULT_METRICS_FILE), help="Where to write SUMO metrics JSON.")
+    parser.add_argument(
+        "--no-auto-routes",
+        action="store_true",
+        help="Use the static route file from the .sumocfg instead of deriving routes from the selected .net.xml.",
+    )
     parser.add_argument("--no-realtime", action="store_true", help="Do not pace SUMO to wall-clock time.")
     parser.add_argument(
         "--no-homography",
@@ -168,6 +214,9 @@ def load_calibration(path: str | Path) -> dict[str, Any]:
         "route_min_delta_px": 30.0,
         "tls_id": DEFAULT_TLS_ID,
         "green_phases": list(DEFAULT_GREEN_PHASES),
+        "default_scenario": "auto",
+        "fallback_scenario": "m_tecnico",
+        "auto_generate_routes": True,
     }
 
     if not calibration_path.exists():
@@ -188,6 +237,8 @@ def load_calibration(path: str | Path) -> dict[str, Any]:
 
 def apply_calibration(args: argparse.Namespace) -> argparse.Namespace:
     calibration = load_calibration(args.calibration)
+    tls_id_arg = getattr(args, "tls_id", None)
+    sumo_config_arg = getattr(args, "sumo_config", str(DEFAULT_SUMO_CONFIG))
     args.frame_width = float(args.frame_width if args.frame_width is not None else calibration["frame_width"])
     args.frame_height = float(args.frame_height if args.frame_height is not None else calibration["frame_height"])
     args.pixels_per_meter = float(
@@ -197,7 +248,7 @@ def apply_calibration(args: argparse.Namespace) -> argparse.Namespace:
     args.speed_unit = args.speed_unit or str(calibration["speed_unit"])
     args.origin_x = float(args.origin_x if args.origin_x is not None else calibration["origin_x"])
     args.origin_y = float(args.origin_y if args.origin_y is not None else calibration["origin_y"])
-    args.tls_id = str(args.tls_id if args.tls_id is not None else calibration.get("tls_id", DEFAULT_TLS_ID))
+    args.tls_id = str(tls_id_arg if tls_id_arg is not None else calibration.get("tls_id", DEFAULT_TLS_ID))
     green_phases = calibration.get("green_phases", list(DEFAULT_GREEN_PHASES))
     if not isinstance(green_phases, list) or not green_phases:
         green_phases = list(DEFAULT_GREEN_PHASES)
@@ -234,6 +285,13 @@ def apply_calibration(args: argparse.Namespace) -> argparse.Namespace:
         0.001,
         float(route_delta_m_arg if route_delta_m_arg is not None else calibration.get("route_min_delta_m", 0.75)),
     )
+    args.scenario = str(getattr(args, "scenario", None) or calibration.get("default_scenario", "auto"))
+    args.fallback_scenario = str(calibration.get("fallback_scenario", "m_tecnico"))
+    args.auto_generate_routes = bool(calibration.get("auto_generate_routes", True)) and not bool(
+        getattr(args, "no_auto_routes", False)
+    )
+    args.sumo_config_overridden = str(sumo_config_arg) != str(DEFAULT_SUMO_CONFIG)
+    args.tls_id_overridden = tls_id_arg is not None
     return args
 
 
@@ -255,8 +313,237 @@ def fetch_json(url: str, timeout: float = 1.0) -> dict[str, Any] | None:
     return payload
 
 
+def normalize_scenario_name(value: Any) -> str | None:
+    if value is None:
+        return None
+    name = Path(str(value)).name.strip().lower()
+    if not name:
+        return None
+    for suffix in (".net.xml", ".sumocfg", ".xml"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+    aliases = {
+        "map1int": "map1int_50m",
+        "intersection": "map1int_50m",
+        "tecnico": "m_tecnico",
+        "migrantes": "m_migrantes",
+        "directo": "m_directo",
+    }
+    return aliases.get(name, name)
+
+
+def payload_scenario(payload: dict[str, Any] | None) -> str | None:
+    if not payload:
+        return None
+    return normalize_scenario_name(payload.get("current_map") or payload.get("map") or payload.get("scenario"))
+
+
+def resolve_scenario(args: argparse.Namespace, initial_payload: dict[str, Any] | None) -> None:
+    requested = normalize_scenario_name(args.scenario) or "auto"
+    fallback = normalize_scenario_name(getattr(args, "fallback_scenario", None)) or "m_tecnico"
+
+    if requested == "auto":
+        scenario_name = payload_scenario(initial_payload) or fallback
+    else:
+        scenario_name = requested
+
+    if scenario_name not in SCENARIOS:
+        print(f"[WARN] Escenario '{scenario_name}' no configurado; usando '{fallback}'.")
+        scenario_name = fallback if fallback in SCENARIOS else "map1int_50m"
+
+    scenario = SCENARIOS[scenario_name]
+    args.scenario = scenario_name
+    args.available_routes = tuple(scenario.get("routes", ROUTES))
+
+    if not getattr(args, "sumo_config_overridden", False):
+        args.sumo_config = str(scenario["sumo_config"])
+    if not getattr(args, "tls_id_overridden", False):
+        args.tls_id = str(scenario["tls_id"])
+
+    green_phases = scenario.get("green_phases")
+    if green_phases:
+        args.green_phases = tuple(int(phase) for phase in green_phases)
+
+
 def sanitize_id(value: Any) -> str:
     return re.sub(r"[^A-Za-z0-9_.:-]", "_", str(value))
+
+
+def angle_diff(a: float, b: float) -> float:
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def parse_shape(shape: str | None) -> list[tuple[float, float]]:
+    points: list[tuple[float, float]] = []
+    for raw_point in str(shape or "").split():
+        try:
+            x_raw, y_raw = raw_point.split(",", 1)
+            points.append((float(x_raw), float(y_raw)))
+        except ValueError:
+            continue
+    return points
+
+
+def bearing_from_shape(shape: list[tuple[float, float]]) -> float | None:
+    if len(shape) < 2:
+        return None
+    x1, y1 = shape[0]
+    x2, y2 = shape[-1]
+    return (math.degrees(math.atan2(y2 - y1, x2 - x1)) + 360.0) % 360.0
+
+
+def sumocfg_input_path(sumo_config: str | Path, tag_name: str) -> Path:
+    config_path = Path(sumo_config)
+    root = ET.parse(config_path).getroot()
+    element = root.find(f"./input/{tag_name}")
+    if element is None or not element.get("value"):
+        raise ValueError(f"{config_path} no define input/{tag_name}.")
+    value = str(element.get("value"))
+    value_path = Path(value)
+    return value_path if value_path.is_absolute() else (config_path.parent / value_path).resolve()
+
+
+def central_tls_connections(net_path: Path, tls_id: str) -> tuple[dict[str, dict[str, Any]], list[tuple[str, str]]]:
+    root = ET.parse(net_path).getroot()
+    edges: dict[str, dict[str, Any]] = {}
+    for edge in root.findall("edge"):
+        edge_id = edge.get("id")
+        if not edge_id or edge_id.startswith(":"):
+            continue
+        lane = edge.find("lane")
+        if lane is None:
+            continue
+        shape = parse_shape(lane.get("shape"))
+        bearing = bearing_from_shape(shape)
+        if bearing is None:
+            continue
+        try:
+            length = float(lane.get("length", "0"))
+        except ValueError:
+            length = 0.0
+        edges[edge_id] = {
+            "from": edge.get("from"),
+            "to": edge.get("to"),
+            "bearing": bearing,
+            "length": length,
+        }
+
+    connections: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for connection in root.findall("connection"):
+        if connection.get("tl") != tls_id:
+            continue
+        from_edge = connection.get("from")
+        to_edge = connection.get("to")
+        if not from_edge or not to_edge or from_edge not in edges or to_edge not in edges:
+            continue
+        pair = (from_edge, to_edge)
+        if pair not in seen:
+            seen.add(pair)
+            connections.append(pair)
+
+    if not connections:
+        raise ValueError(f"No encontre conexiones con tl={tls_id} en {net_path}.")
+    return edges, sorted(connections)
+
+
+def select_logical_routes(
+    edges: dict[str, dict[str, Any]],
+    connections: list[tuple[str, str]],
+) -> dict[str, dict[str, Any]]:
+    selected: dict[str, dict[str, Any]] = {}
+    for route_id, target_bearing in ROUTE_BEARINGS.items():
+        candidates: list[tuple[float, str, str, float, float]] = []
+        for from_edge, to_edge in connections:
+            from_bearing = float(edges[from_edge]["bearing"])
+            to_bearing = float(edges[to_edge]["bearing"])
+            score = (
+                0.55 * angle_diff(from_bearing, target_bearing)
+                + 0.35 * angle_diff(to_bearing, target_bearing)
+                + 0.10 * angle_diff(from_bearing, to_bearing)
+            )
+            candidates.append((score, from_edge, to_edge, from_bearing, to_bearing))
+        if not candidates:
+            continue
+        score, from_edge, to_edge, from_bearing, to_bearing = min(candidates)
+        selected[route_id] = {
+            "edges": (from_edge, to_edge),
+            "score": round(score, 3),
+            "from_bearing": round(from_bearing, 2),
+            "to_bearing": round(to_bearing, 2),
+        }
+    if set(selected) != set(ROUTES):
+        missing = sorted(set(ROUTES) - set(selected))
+        raise ValueError(f"No pude construir rutas logicas faltantes: {missing}")
+    return selected
+
+
+def route_file_vtypes_xml() -> str:
+    return """    <vType id="car" vClass="passenger" accel="2.6" decel="4.5" sigma="0.5"
+           length="4.8" minGap="2.0" maxSpeed="13.89"
+           speedFactor="1.0" speedDev="0.10" color="0,255,0,255"/>
+    <vType id="bus" vClass="bus" accel="1.0" decel="4.0" sigma="0.4"
+           length="12.0" minGap="3.0" maxSpeed="11.11"
+           speedFactor="0.95" speedDev="0.05" color="0,0,255,255"/>
+    <vType id="truck" vClass="truck" accel="1.4" decel="4.0" sigma="0.5"
+           length="6.0" minGap="2.5" maxSpeed="11.11"
+           speedFactor="0.95" speedDev="0.08" color="0,255,255,255"/>
+    <vType id="motorcycle" vClass="motorcycle" accel="3.5" decel="5.0" sigma="0.65"
+           length="2.2" minGap="1.0" maxSpeed="15.00"
+           speedFactor="1.10" speedDev="0.15" color="255,0,255,255"/>
+    <vType id="bicycle" vClass="bicycle" accel="1.0" decel="3.0" sigma="0.7"
+           length="1.8" minGap="1.0" maxSpeed="5.56"
+           speedFactor="1.0" speedDev="0.10" color="255,165,0,255"/>"""
+
+
+def write_auto_route_file(
+    route_file: Path,
+    scenario_name: str,
+    net_path: Path,
+    tls_id: str,
+    selected_routes: dict[str, dict[str, Any]],
+) -> None:
+    route_file.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<routes>",
+        f'    <!-- Auto-generated from {xml_escape(net_path.name)} for scenario={xml_escape(scenario_name)} tls={xml_escape(tls_id)}. -->',
+        route_file_vtypes_xml(),
+        "",
+    ]
+    for route_id in ROUTES:
+        route_info = selected_routes[route_id]
+        from_edge, to_edge = route_info["edges"]
+        edges_value = f"{from_edge} {to_edge}"
+        lines.append(
+            f'    <route id="{xml_escape(route_id)}" edges="{xml_escape(edges_value)}"/>'
+        )
+    lines.extend(["</routes>", ""])
+    route_file.write_text("\n".join(lines), encoding="utf-8")
+
+
+def prepare_auto_routes(args: argparse.Namespace) -> None:
+    args.route_file = None
+    args.auto_routes_active = False
+    args.route_edges = {}
+
+    if not getattr(args, "auto_generate_routes", True):
+        return
+
+    try:
+        net_path = sumocfg_input_path(args.sumo_config, "net-file")
+        edges, connections = central_tls_connections(net_path, args.tls_id)
+        selected_routes = select_logical_routes(edges, connections)
+        route_file = ROOT / "runtime" / f"auto_routes_{sanitize_id(args.scenario)}.rou.xml"
+        write_auto_route_file(route_file, args.scenario, net_path, args.tls_id, selected_routes)
+    except (OSError, ET.ParseError, ValueError) as exc:
+        print(f"[WARN] No pude generar rutas automaticas; usando route-files del .sumocfg: {exc}")
+        return
+
+    args.route_file = str(route_file)
+    args.auto_routes_active = True
+    args.available_routes = tuple(route_id for route_id in ROUTES if route_id in selected_routes)
+    args.route_edges = {route_id: list(selected_routes[route_id]["edges"]) for route_id in args.available_routes}
 
 
 def normalize_vehicle_type(value: Any) -> str:
@@ -271,7 +558,10 @@ def physical_identity(vehicle: dict[str, Any]) -> tuple[str, str, str]:
         center = bbox_center(vehicle)
         raw_id = f"anon_{round(center[0])}_{round(center[1])}" if center is not None else "anon"
     physical_id = sanitize_id(raw_id)
-    return vehicle_type, physical_id, f"{vehicle_type}:{physical_id}"
+    # The detector may briefly change class for the same tracked object
+    # (for example truck -> car). Keep the SUMO mapping keyed by tracker id
+    # so class flicker does not create duplicate vehicles.
+    return vehicle_type, physical_id, f"track:{physical_id}"
 
 
 def confidence_value(vehicle: dict[str, Any]) -> float:
@@ -630,6 +920,7 @@ def calibrated_vehicle_snapshot(
     payload: dict[str, Any],
     args: argparse.Namespace,
     track_history: dict[str, list[tuple[float, float, float]]] | None = None,
+    track_coord_type: dict[str, str] | None = None,
     limit: int = 8,
 ) -> list[dict[str, Any]]:
     vehicles = payload.get("vehicles", [])
@@ -678,11 +969,13 @@ def calibrated_vehicle_snapshot(
                 # Usar el umbral en metros cuando track_history almacena coords
                 # del mundo (homografía), para que el snapshot sea consistente
                 # con la inferencia real de rutas.
-                snap_delta = args.route_min_delta_m if getattr(args, "use_homography", False) else None
+                snap_uses_world = track_coord_type is not None and track_coord_type.get(track_key) == "world"
+                snap_delta = args.route_min_delta_m if snap_uses_world else None
                 motion_route, reason = route_from_track_history(track_history, track_key, args, snap_delta)
                 converted.update(
                     {
                         "track_observations": len(track_history.get(track_key, [])),
+                        "track_coord_type": track_coord_type.get(track_key) if track_coord_type else None,
                         "route_guess_motion": motion_route,
                         "route_reason": reason,
                     }
@@ -699,6 +992,7 @@ def collect_sumo_metrics(
     tls_program: str,
     args: argparse.Namespace,
     track_history: dict[str, list[tuple[float, float, float]]],
+    track_coord_type: dict[str, str],
 ) -> dict[str, Any]:
     active_ids = traci.vehicle.getIDList()
     speeds = [traci.vehicle.getSpeed(veh_id) for veh_id in active_ids]
@@ -725,11 +1019,20 @@ def collect_sumo_metrics(
             "route_mode": args.route_mode,
             "route_warmup_observations": args.route_warmup_observations,
             "route_min_delta_px": args.route_min_delta_px,
+            "scenario": args.scenario,
+            "sumo_config": args.sumo_config,
+            "auto_routes_active": getattr(args, "auto_routes_active", False),
+            "route_file": getattr(args, "route_file", None),
+            "route_edges": getattr(args, "route_edges", {}),
+            "available_routes": list(getattr(args, "available_routes", ROUTES)),
             "tls_id": args.tls_id,
             "green_phases": list(args.green_phases),
         },
         "source": {
+            "current_map": payload.get("current_map"),
+            "video_source": payload.get("source"),
             "status_stream": payload.get("status_stream"),
+            "timestamp": payload.get("timestamp"),
             "total": payload.get("total", 0),
             "density": payload.get("density", 0),
             "congestion": payload.get("congestion", "UNKNOWN"),
@@ -748,7 +1051,7 @@ def collect_sumo_metrics(
             "skipped_this_poll": skipped,
             "route_sources_this_poll": route_sources,
         },
-        "calibrated_vehicles": calibrated_vehicle_snapshot(payload, args, track_history),
+        "calibrated_vehicles": calibrated_vehicle_snapshot(payload, args, track_history, track_coord_type),
     }
 
 
@@ -762,6 +1065,8 @@ def print_status(metrics: dict[str, Any]) -> None:
     sumo = metrics["sumo"]
     print(
         "[SUMO] "
+        f"map={source.get('current_map') or metrics['calibration'].get('scenario')} "
+        f"src={source.get('video_source') or '-'} "
         f"api_total={source['total']} density={source['density']} congestion={source['congestion']} "
         f"tls={sumo['tls_program']} injected={sumo['injected_this_poll']} "
         f"skipped={sumo['skipped_this_poll']} "
@@ -773,12 +1078,17 @@ def print_status(metrics: dict[str, Any]) -> None:
 
 def run() -> None:
     args = parse_args()
+    initial_payload = fetch_json(args.endpoint, timeout=1.5)
+    resolve_scenario(args, initial_payload)
+    prepare_auto_routes(args)
     sumo_binary = checkBinary("sumo" if args.nogui else "sumo-gui")
     sumo_cmd = [sumo_binary, "-c", args.sumo_config, "--step-length", str(args.step_length)]
+    if getattr(args, "route_file", None):
+        sumo_cmd.extend(["--route-files", args.route_file])
     if not args.nogui:
         sumo_cmd.append("--start")
 
-    route_cycle = itertools.cycle(ROUTES)
+    route_cycle = itertools.cycle(getattr(args, "available_routes", ROUTES))
     track_to_sumo: dict[str, str] = {}
     generation_by_track: dict[str, int] = {}
     last_seen_by_track: dict[str, float] = {}
@@ -786,9 +1096,13 @@ def run() -> None:
     track_coord_type: dict[str, str] = {}  # "world" | "px" — guards against mixed-unit history
     metrics_file = Path(args.metrics_file)
     last_poll_wall = 0.0
+    last_map_mismatch = ""
 
     print(f"[INFO] Dev B TraCI middleware")
+    print(f"[INFO] Scenario: {args.scenario}")
     print(f"[INFO] SUMO: {' '.join(sumo_cmd)}")
+    if getattr(args, "route_file", None):
+        print(f"[INFO] Auto routes: {args.route_file} -> {getattr(args, 'route_edges', {})}")
     print(f"[INFO] API: {args.endpoint}")
     print(
         "[INFO] Calibration: "
@@ -801,7 +1115,8 @@ def run() -> None:
     print(
         "[INFO] Route inference: "
         f"mode={args.route_mode}, warmup={args.route_warmup_observations}, "
-        f"min_delta_px={args.route_min_delta_px} / min_delta_m={args.route_min_delta_m}"
+        f"min_delta_px={args.route_min_delta_px} / min_delta_m={args.route_min_delta_m}, "
+        f"routes={getattr(args, 'available_routes', ROUTES)}"
     )
     print(f"[INFO] Metrics: {metrics_file}")
 
@@ -816,7 +1131,18 @@ def run() -> None:
                 payload = fetch_json(args.endpoint)
                 last_poll_wall = now_wall
                 if payload:
-                    tls_program = apply_congestion_control(payload, args)
+                    current_payload_scenario = payload_scenario(payload)
+                    map_mismatch = current_payload_scenario is not None and current_payload_scenario != args.scenario
+                    if map_mismatch:
+                        mismatch_key = f"{current_payload_scenario}->{args.scenario}"
+                        if mismatch_key != last_map_mismatch:
+                            print(
+                                f"[WARN] current_map={current_payload_scenario} pero SUMO corre {args.scenario}; "
+                                "reinicia el middleware para cambiar de escenario."
+                            )
+                            last_map_mismatch = mismatch_key
+
+                    tls_program = "map_mismatch" if map_mismatch else apply_congestion_control(payload, args)
                     vehicles = payload.get("vehicles", [])
                     injected = 0
                     skipped: dict[str, int] = {}
@@ -825,6 +1151,10 @@ def run() -> None:
                     # Extract homography matrix once per poll (shared across all vehicles).
                     homography = extract_homography(payload) if args.use_homography else None
                     using_world = homography is not None
+
+                    if map_mismatch:
+                        skipped["map_mismatch"] = len(vehicles) if isinstance(vehicles, list) else 0
+                        vehicles = []
 
                     if isinstance(vehicles, list):
                         for vehicle in vehicles:
@@ -856,7 +1186,7 @@ def run() -> None:
                             if injected >= args.max_add_per_poll and track_key not in track_to_sumo:
                                 continue
 
-                            min_delta = args.route_min_delta_m if using_world else None
+                            min_delta = args.route_min_delta_m if world_pos is not None else None
                             route_id, route_reason = infer_route_for_track(
                                 vehicle, args, route_cycle, track_history, track_key, min_delta_override=min_delta
                             )
@@ -924,7 +1254,9 @@ def run() -> None:
                         track: coord for track, coord in track_coord_type.items() if track in last_seen_by_track
                     }
 
-                    metrics = collect_sumo_metrics(payload, injected, skipped, route_sources, tls_program, args, track_history)
+                    metrics = collect_sumo_metrics(
+                        payload, injected, skipped, route_sources, tls_program, args, track_history, track_coord_type
+                    )
                     write_metrics(metrics_file, metrics)
                     print_status(metrics)
 

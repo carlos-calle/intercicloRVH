@@ -20,5 +20,8 @@
   "route_min_delta_m": 0.75,
   "tls_id": "766908551",
   "green_phases": [0, 2],
-  "notes": "Calibracion validada con stream LIVE 17-may-2026. use_homography=true activa proyeccion via homography_matrix del payload; route_min_delta_m es el umbral de desplazamiento en unidades del mundo real. Si el payload no trae homography_matrix se cae automaticamente a la conversion px/m."
+  "default_scenario": "auto",
+  "fallback_scenario": "m_tecnico",
+  "auto_generate_routes": true,
+  "notes": "Calibracion validada con stream LIVE 17-may-2026. default_scenario=auto permite escoger el .sumocfg desde current_map del payload; auto_generate_routes=true deriva los route_id logicos desde las conexiones reales del .net.xml seleccionado. use_homography=true activa proyeccion via homography_matrix del payload; route_min_delta_m es el umbral de desplazamiento en unidades del mundo real. Si el payload no trae homography_matrix se cae automaticamente a la conversion px/m."
 }

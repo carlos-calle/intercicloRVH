@@ -16,8 +16,8 @@ from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_ENDPOINT = "http://192.168.18.47:5000/detections"
-DEFAULT_VIDEO_FEED = "http://192.168.18.47:5000/video_feed"
+DEFAULT_ENDPOINT = "http://10.24.163.61:5000/detections"
+DEFAULT_VIDEO_FEED = "http://10.24.163.61:5000/video_feed"
 DEFAULT_OUTPUT = ROOT / "runtime" / "detection_samples.jsonl"
 DEFAULT_SUMMARY = ROOT / "runtime" / "detection_analysis.json"
 DEFAULT_FRAME = ROOT / "runtime" / "video_frame.jpg"
@@ -187,6 +187,9 @@ def analyze(
     type_area: dict[str, list[float]] = defaultdict(list)
     type_counter: Counter[str] = Counter()
     stream_counter: Counter[str] = Counter()
+    map_counter: Counter[str] = Counter()
+    source_counter: Counter[str] = Counter()
+    homography_payloads = 0
     total_values: list[float] = []
     track_points: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
     track_type: dict[str, str] = {}
@@ -195,6 +198,10 @@ def analyze(
 
     for sample in samples:
         stream_counter[str(sample.get("status_stream", "unknown"))] += 1
+        map_counter[str(sample.get("current_map", "unknown"))] += 1
+        source_counter[str(sample.get("source", "unknown"))] += 1
+        if sample.get("homography_matrix") is not None:
+            homography_payloads += 1
         try:
             total_values.append(float(sample.get("total", 0)))
         except (TypeError, ValueError):
@@ -272,6 +279,9 @@ def analyze(
         "movement_min_delta_px": movement_min_delta_px,
         "bbox_max_seen": [round(bbox_max_x, 2), round(bbox_max_y, 2)],
         "stream_status_counts": dict(stream_counter),
+        "map_counts": dict(map_counter),
+        "source_counts": dict(source_counter),
+        "homography_payloads": homography_payloads,
         "total_summary": numeric_summary(total_values),
         "type_counts": dict(type_counter),
         "type_confidence": {key: numeric_summary(values) for key, values in type_conf.items()},
